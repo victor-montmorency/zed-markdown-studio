@@ -8,3 +8,7 @@ exclude = ["extension"]
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/victor-montmorency/markdown-studio"
+
+# Smaller build output: keeps file and line numbers in backtraces.
+[profile.dev]
+debug = "line-tables-only"

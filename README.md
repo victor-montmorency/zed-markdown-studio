@@ -2,7 +2,7 @@
 
 WYSIWYG Markdown editing for [Zed](https://zed.dev), in a live browser window that stays in sync with your Zed buffer.
 
-> **Status:** early development (milestone 1: probe server). Not yet published.
+> **Status:** early development (milestone 2: two-way sync with a plain-text browser editor). Not yet published.
 
 Zed extensions can't add UI panes, so the editor runs in your browser. It's served on `127.0.0.1` by the extension's language server, and every edit goes straight into the open Zed buffer through the LSP. Undo, unsaved state and your Markdown formatting are all kept.
 
@@ -31,22 +31,29 @@ make server          # cargo build -p markdown-studio-lsp
      }
    }
    ```
-3. Open `samples/probe.md`, then run `dev: open language server logs` and choose **Markdown Studio**.
+3. Open `samples/demo.md`, press `ctrl-.` / `cmd-.` and choose **Markdown Studio: Open editor in browser**.
 
-### Milestone 1 probe
+After rebuilding the server, run `editor: restart language server` in Zed and open the editor again (each run has a new access token). Logs are under `dev: open language server logs`.
 
-Passed on Zed 1.30.2: unsolicited edits apply, `showDocument` moves the cursor, and `documentHighlight` is sent on cursor moves.
+`make check` runs formatting, lints and tests.
 
-Open the code actions menu (`ctrl-.` / `cmd-.`) in `samples/probe.md` and run each probe. Then read the `[probe]` lines in the log:
+### Settings
 
-| Probe | Pass condition |
-| --- | --- |
-| *unsolicited applyEdit in 2s* | A comment appears at the top of the buffer about 2 s later, the buffer is marked unsaved, and `applied=true` is logged. **Go/no-go gate.** |
-| *applyEdit with stale version* | `applied=true` is expected: Zed maps the positions from the old version onto the current text instead of refusing. |
-| *showDocument, jump to line 1* | The cursor jumps to line 1 and `result=Ok(true)` is logged. |
-| moving the cursor around | Look for `documentHighlight` / `hover` lines (used for cursor follow). |
+```json
+"lsp": {
+  "markdown-studio-lsp": {
+    "settings": {
+      "preview": { "port": 7878, "open_on_start": false, "open_browser": true }
+    }
+  }
+}
+```
 
-The initial `[probe] client=… applyEdit=… documentChanges=… showDocument=…` line shows what Zed advertises.
+If the port is busy, the next ten are tried. With `open_browser: false`, the address is only written to the log.
+
+## Security
+
+The editor can change your buffer, so the web server listens on `127.0.0.1` only, requires a random per-session token on every request, and checks the `Host` and WebSocket `Origin` headers.
 
 ## License
 

@@ -1,0 +1,41 @@
+//! User settings (`lsp.markdown-studio-lsp.settings` in Zed).
+
+use serde::Deserialize;
+use serde_json::Value;
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub preview: Preview,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Preview {
+    /// First port to try; the next ten are fallbacks. `0` picks any free port.
+    pub port: u16,
+    /// Open the editor when the first Markdown file is opened.
+    pub open_on_start: bool,
+    /// Launch a browser. When `false` the URL is only written to the log.
+    pub open_browser: bool,
+}
+
+impl Default for Preview {
+    fn default() -> Self {
+        Self {
+            port: 7878,
+            open_on_start: false,
+            open_browser: true,
+        }
+    }
+}
+
+impl Config {
+    /// `None` when there are no settings or they are invalid.
+    pub fn parse(value: Value) -> Option<Self> {
+        if !value.is_object() {
+            return None;
+        }
+        serde_json::from_value(value).ok()
+    }
+}

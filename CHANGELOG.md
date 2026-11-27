@@ -3,3 +3,4 @@
 ## Unreleased
 - Milestone 1: extension scaffold (binary lookup and GitHub-release download) and a probe language server.
 - Milestone 1 probes passed on Zed 1.30.2.
+- Milestone 2: two-way sync between the Zed buffer and a plain-text browser editor, served locally with token, `Host` and `Origin` checks. Replaces the probe commands.
