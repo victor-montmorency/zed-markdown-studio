@@ -1,12 +1,15 @@
 /** What Markdown Studio adds to or changes in the Crepe editor. */
 import { codeBlockConfig } from "@milkdown/kit/component/code-block";
+import { TableNodeView } from "@milkdown/kit/component/table-block";
 import { editorViewOptionsCtx } from "@milkdown/kit/core";
 import type { Ctx } from "@milkdown/kit/ctx";
 import { uploadConfig } from "@milkdown/kit/plugin/upload";
 import { imageSchema } from "@milkdown/kit/preset/commonmark";
-import { NodeSelection, TextSelection } from "@milkdown/kit/prose/state";
-import type { EditorView } from "@milkdown/kit/prose/view";
-import { $view } from "@milkdown/kit/utils";
+import { tableSchema } from "@milkdown/kit/preset/gfm";
+import type { Node } from "@milkdown/kit/prose/model";
+import { NodeSelection, Plugin, TextSelection } from "@milkdown/kit/prose/state";
+import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
+import { $prose, $view } from "@milkdown/kit/utils";
 import { splitListItem } from "prosemirror-schema-list";
 import type { EditorOptions } from "./editor";
 import { renderMermaid } from "./mermaid";
@@ -147,4 +150,298 @@ export function quietBlockHandle(root: HTMLElement, view: EditorView) {
   // A click without a drag ends with `mouseup`; a drag swallows it.
   addEventListener("mouseup", () => root.classList.contains("handle-held") && later());
   addEventListener("keydown", () => root.classList.remove("handle-held"), true);
+}
+
+const TABLE_DRAG_TYPE = "application/x-milkdown-table";
+
+class DraggableTableNodeView extends TableNodeView {
+  override update(node: Node) {
+    // Keep the view mounted across selection-only updates so a drag or popover
+    // is not torn down when CellSelection changes.
+    if (node.type === this.node.type && node.sameMarkup(this.node) && node.content.eq(this.node.content)) {
+      return true;
+    }
+    return super.update(node);
+  }
+
+  override stopEvent(event: Event) {
+    // ProseMirror's default mousedown handler calls `preventDefault()`, which
+    // cancels HTML5 drag-and-drop before `dragstart` can fire on the handles.
+    if (
+      (event.type === "mousedown" || event.type === "pointerdown") &&
+      event.target instanceof Element &&
+      event.target.closest(".cell-handle")
+    ) {
+      return true;
+    }
+    return super.stopEvent(event);
+  }
+}
+
+/** Keeps table row and column handles draggable and avoids mid-drag remounts. */
+export const tableView = $view(
+  tableSchema.node,
+  (ctx) => (node, view, getPos) => new DraggableTableNodeView(ctx, node, view, getPos),
+);
+
+/**
+ * Ignores table-handle drops that land on ProseMirror outside the table block,
+ * letting the table's window drop listener reorder the row or column instead.
+ */
+export function configureTableDrag(ctx: Ctx) {
+  ctx.update(editorViewOptionsCtx, (options) => ({
+    ...options,
+    handleDOMEvents: {
+      ...options.handleDOMEvents,
+      drop: (_view, event) => !!event.dataTransfer?.types.includes(TABLE_DRAG_TYPE),
+    },
+  }));
+}
+
+/**
+ * Supplies drag data for table row and column drags. Firefox cancels a drag
+ * whose `dragstart` sets no data on `dataTransfer`; Crepe's own handler sets
+ * none and stops propagation, so this runs in capture phase.
+ */
+export function enableTableDrag(root: HTMLElement) {
+  root.addEventListener(
+    "dragstart",
+    (event) => {
+      const handle =
+        event.target instanceof Element ? event.target.closest(".milkdown-table-block .cell-handle") : null;
+      if (!handle || !event.dataTransfer) return;
+      event.dataTransfer.setData(TABLE_DRAG_TYPE, handle.getAttribute("data-role") ?? "");
+    },
+    true,
+  );
+  // Prevent the browser's default drop handling while letting the table's
+  // window drop listener reorder the row or column.
+  addEventListener(
+    "drop",
+    (event) => {
+      if (event.dataTransfer?.types.includes(TABLE_DRAG_TYPE)) event.preventDefault();
+    },
+    true,
+  );
+}
+
+const CALLOUT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?=\s|$)/i;
+const CALLOUT_LABELS: Record<string, string> = {
+  note: "Note",
+  tip: "Tip",
+  important: "Important",
+  warning: "Warning",
+  caution: "Caution",
+};
+
+/** Decorates GitHub-style callout blockquotes (`> [!NOTE]`, `[!WARNING]`, etc.) without altering Markdown. */
+export const calloutPlugin = $prose(
+  () =>
+    new Plugin({
+      props: {
+        decorations(state) {
+          const decorations: Decoration[] = [];
+          state.doc.descendants((node, pos) => {
+            if (node.type.name !== "blockquote" || node.childCount === 0) return true;
+            const first = node.child(0);
+            if (first.type.name !== "paragraph") return true;
+            const match = CALLOUT_RE.exec(first.textContent);
+            if (!match) return true;
+            const kind = match[1]!.toLowerCase();
+            decorations.push(
+              Decoration.node(pos, pos + node.nodeSize, {
+                class: `callout callout-${kind}`,
+                "data-callout": CALLOUT_LABELS[kind] ?? kind,
+              }),
+            );
+            const firstInline = first.firstChild;
+            if (firstInline?.isText && firstInline.text && firstInline.text.length >= match[0].length) {
+              const start = pos + 2; // inside blockquote (+1) and first paragraph (+1)
+              decorations.push(Decoration.inline(start, start + match[0].length, { class: "callout-tag" }));
+            }
+            return true;
+          });
+          return DecorationSet.create(state.doc, decorations);
+        },
+      },
+    }),
+);
+
+/** GitHub-style heading slug, matching `server/src/analysis.rs`. */
+export function headingSlug(text: string): string {
+  let out = "";
+  for (const ch of text.trim().toLowerCase()) {
+    if (ch === " ") out += "-";
+    else if (ch === "-" || ch === "_" || /[\p{L}\p{N}]/u.test(ch)) out += ch;
+  }
+  return out;
+}
+
+/** Jumps to the heading matching a `#anchor` slug, returning whether one was found. */
+export function jumpToAnchor(view: EditorView, anchor: string): boolean {
+  const target = decodeURIComponent(anchor.replace(/^#/, "")).toLowerCase();
+  if (!target) return false;
+  const used = new Map<string, number>();
+  let foundPos: number | null = null;
+  view.state.doc.forEach((node, pos) => {
+    if (foundPos !== null || node.type.name !== "heading") return;
+    const base = headingSlug(node.textContent);
+    const count = used.get(base) ?? 0;
+    used.set(base, count + 1);
+    const slug = count === 0 ? base : `${base}-${count}`;
+    if (slug === target) foundPos = pos;
+  });
+  if (foundPos === null) return false;
+  const node = view.state.doc.nodeAt(foundPos)!;
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, foundPos + node.nodeSize - 1)));
+  view.focus();
+  (view.nodeDOM(foundPos) as HTMLElement | null)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  return true;
+}
+
+function isExternalHref(href: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//");
+}
+
+/**
+ * Makes links work from both the link preview tooltip (click) and inside the
+ * editor text (Ctrl/Cmd+click): `#anchors` jump to headings, local `.md` links
+ * open in Zed and switch the editor, and external links open in a new tab.
+ */
+export function workingLinks(
+  root: HTMLElement,
+  view: EditorView,
+  openLocal: (path: string, hash: string) => void,
+) {
+  function navigate(href: string, event: MouseEvent) {
+    if (!href) return;
+    if (href.startsWith("#")) {
+      event.preventDefault();
+      jumpToAnchor(view, href);
+      return;
+    }
+    if (isExternalHref(href)) {
+      if (/^https?:|^mailto:/i.test(href)) {
+        event.preventDefault();
+        window.open(href, "_blank", "noopener,noreferrer");
+      }
+      return;
+    }
+    const [pathPart, hashPart = ""] = href.split("#");
+    if (pathPart && /\.(md|markdown|mdown|mkd|mdx)$/i.test(pathPart)) {
+      event.preventDefault();
+      openLocal(pathPart, hashPart ? `#${hashPart}` : "");
+    }
+  }
+
+  root.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const link = event.target.closest("a[href]") as HTMLAnchorElement | null;
+    if (!link) return;
+    const rawHref = link.getAttribute("href") ?? "";
+    // Clicking the link preview popup always navigates; inside the editable
+    // document text, Ctrl/Cmd+click navigates while a plain click edits.
+    if (link.closest(".milkdown-link-preview")) {
+      navigate(rawHref, event);
+    } else if (link.closest(".ProseMirror") && (event.ctrlKey || event.metaKey)) {
+      navigate(rawHref, event);
+    }
+  });
+}
+
+const TRASH_SVG =
+  '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2Zm1 6h2v9h-2V9Zm4 0h2v9h-2V9ZM6 9h2v9H6V9Zm1 11h10a1 1 0 0 0 1-1V8H6v11a1 1 0 0 0 1 1Z"/></svg>';
+
+/**
+ * Shows a delete button on the right side of the hovered top-level block,
+ * opposite Crepe's drag handle on the left.
+ */
+export function blockDeleteButton(root: HTMLElement, view: EditorView) {
+  const host = view.dom.parentElement ?? root;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "block-delete-button";
+  button.dataset.show = "false";
+  button.setAttribute("aria-label", "Delete block");
+  button.title = "Delete block";
+  button.innerHTML = TRASH_SVG;
+  host.append(button);
+
+  let activePos: number | null = null;
+  let hideTimer = 0;
+
+  const hide = () => {
+    activePos = null;
+    button.dataset.show = "false";
+  };
+
+  function blockAtY(clientY: number): { pos: number; rect: DOMRect } | null {
+    let found: { pos: number; rect: DOMRect } | null = null;
+    view.state.doc.forEach((_node, pos) => {
+      if (found) return;
+      const dom = view.nodeDOM(pos);
+      if (!(dom instanceof Element)) return;
+      const rect = dom.getBoundingClientRect();
+      if (clientY >= rect.top - 4 && clientY <= rect.bottom + 4) {
+        found = { pos, rect };
+      }
+    });
+    return found;
+  }
+
+  function showFor(pos: number, rect: DOMRect) {
+    activePos = pos;
+    const base = (button.offsetParent as HTMLElement | null)?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    const size = button.offsetHeight || 32;
+    const top = rect.height <= size + 16 ? rect.top - base.top + (rect.height - size) / 2 : rect.top - base.top;
+    button.style.left = `${Math.round(rect.right - base.left + 8)}px`;
+    button.style.top = `${Math.round(top)}px`;
+    button.dataset.show = "true";
+  }
+
+  let frame = 0;
+  root.addEventListener("mousemove", (event) => {
+    if (!view.editable || view.dom.dataset.dragging === "true" || root.classList.contains("handle-held")) {
+      hide();
+      return;
+    }
+    if (event.target instanceof Element && button.contains(event.target)) {
+      clearTimeout(hideTimer);
+      return;
+    }
+    const y = event.clientY;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      clearTimeout(hideTimer);
+      const hit = blockAtY(y);
+      if (hit) showFor(hit.pos, hit.rect);
+      else hide();
+    });
+  });
+
+  root.addEventListener("mouseleave", () => {
+    clearTimeout(hideTimer);
+    hideTimer = window.setTimeout(hide, 120);
+  });
+  button.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+  button.addEventListener("mousedown", (event) => {
+    // Keep the editor selection stable until click fires.
+    event.preventDefault();
+  });
+  button.addEventListener("click", () => {
+    if (!view.editable || activePos === null) return;
+    const node = view.state.doc.nodeAt(activePos);
+    if (!node) return hide();
+    const { doc, schema } = view.state;
+    const tr =
+      doc.childCount === 1
+        ? view.state.tr.replaceWith(0, doc.content.size, schema.nodes.paragraph!.create())
+        : view.state.tr.delete(activePos, activePos + node.nodeSize);
+    view.dispatch(tr.scrollIntoView());
+    view.focus();
+    hide();
+  });
+
+  view.dom.addEventListener("keydown", hide);
+  root.addEventListener("dragstart", hide, true);
 }

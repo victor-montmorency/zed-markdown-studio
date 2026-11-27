@@ -16,13 +16,20 @@ import type { EditorView } from "@milkdown/kit/prose/view";
 import { ParserState } from "@milkdown/kit/transformer";
 import { $prose } from "@milkdown/kit/utils";
 import {
+  blockDeleteButton,
+  calloutPlugin,
   configureCodeBlocks,
   configureLists,
+  configureTableDrag,
   configureUpload,
+  enableTableDrag,
   imageView,
   previewUnlessEditing,
   quietBlockHandle,
+  tableView,
+  workingLinks,
 } from "./extensions";
+import { searchPlugin } from "./search";
 import { commonSubsequence, isVisible, SourceDocument, visibleNodes, type Block, type Codec } from "./source";
 
 interface MdNode {
@@ -162,6 +169,8 @@ export interface EditorOptions {
   resolveImage?: (src: string) => string;
   /** Saves a pasted or dropped image and returns the path to write. */
   uploadImage?: (file: File) => Promise<string>;
+  /** Opens a local Markdown link relative to the current document. */
+  openLink?: (path: string, hash: string) => void;
   onError?: (message: string) => void;
 }
 
@@ -199,8 +208,12 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
   crepe.editor
     .config((ctx) => configureCodeBlocks(ctx))
     .config((ctx) => configureLists(ctx))
+    .config((ctx) => configureTableDrag(ctx))
     .config((ctx) => configureUpload(ctx, options))
-    .use(imageView(options.resolveImage ?? ((src) => src)));
+    .use(imageView(options.resolveImage ?? ((src) => src)))
+    .use(tableView)
+    .use(calloutPlugin)
+    .use(searchPlugin);
   stage("creating the editor");
   await crepe.create();
   stage("editor created");
@@ -218,6 +231,9 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
   const codec = crepe.editor.action(createCodec);
   const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
   quietBlockHandle(root, view);
+  enableTableDrag(root);
+  blockDeleteButton(root, view);
+  workingLinks(root, view, options.openLink ?? (() => {}));
   const document = new SourceDocument(codec);
   const keys = new WeakMap<Node, string>();
   const key = (node: Node) => {

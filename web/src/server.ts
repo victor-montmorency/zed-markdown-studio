@@ -26,5 +26,15 @@ export function connection(docId: string, token: string) {
       if (!response.ok) throw new Error((await response.text()) || response.statusText);
       return ((await response.json()) as { path: string }).path;
     },
+
+    async openDocument(path: string, fromRoot = false): Promise<string> {
+      const response = await fetch(`${base}/open`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ doc: Number(docId), path, from_root: fromRoot }),
+      });
+      if (!response.ok) throw new Error((await response.text()) || response.statusText);
+      return ((await response.json()) as { id: string }).id;
+    },
   };
 }

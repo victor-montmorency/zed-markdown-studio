@@ -31,6 +31,25 @@ pub async fn reveal(client: Client, uri: Url, position: Position) {
     }
 }
 
+/// Asks Zed to open a file so its buffer becomes available to the browser.
+pub async fn open_file(client: Client, uri: Url) -> bool {
+    let params = ShowDocumentParams {
+        uri,
+        external: Some(false),
+        take_focus: Some(false),
+        selection: None,
+    };
+    match client.show_document(params).await {
+        Ok(ok) => ok,
+        Err(e) => {
+            client
+                .log_message(MessageType::WARNING, format!("showDocument failed: {e}"))
+                .await;
+            false
+        }
+    }
+}
+
 pub async fn apply(client: Client, hub: Arc<Mutex<Hub>>, edit: ZedEdit) {
     let ZedEdit {
         doc,

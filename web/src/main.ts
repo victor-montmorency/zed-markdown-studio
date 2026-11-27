@@ -1,9 +1,12 @@
 import "@milkdown/crepe/theme/common/style.css";
 import "./theme.css";
 import { createEditor, stage } from "./editor";
+import { exportMenu } from "./export";
+import { jumpToAnchor } from "./extensions";
 import { counts, outline } from "./outline";
-import { switcher } from "./switcher";
+import { findBar } from "./search";
 import { connection } from "./server";
+import { switcher } from "./switcher";
 import { coalesce, Session, type ServerMessage } from "./sync";
 
 const element = (id: string) => document.getElementById(id)!;
@@ -13,24 +16,45 @@ const notice = element("notice");
 // The server serves this page at `/doc/<id>?token=…`.
 const docId = location.pathname.split("/").pop()!;
 const token = new URLSearchParams(location.search).get("token")!;
+const server = connection(docId, token);
 
 let socket: WebSocket;
 let session: Session | undefined;
+
+let noticeTimer = 0;
+function flashNotice(message: string) {
+  notice.textContent = message;
+  clearTimeout(noticeTimer);
+  if (message) noticeTimer = window.setTimeout(() => (notice.textContent = ""), 3000);
+}
+
+async function openFile(path: string, hash = "", fromRoot = false) {
+  session?.flush();
+  try {
+    const nextId = await server.openDocument(path, fromRoot);
+    location.href = `/doc/${nextId}?${new URLSearchParams({ token })}${hash}`;
+  } catch (error) {
+    flashNotice(`Could not open ${path}: ${error instanceof Error ? error.message : error}`);
+  }
+}
 
 const frontMatter = element("front-matter") as HTMLDetailsElement;
 const frontText = frontMatter.querySelector("textarea")!;
 
 stage("modules loaded");
 const editor = await createEditor(element("editor"), () => session?.input(), {
-  ...connection(docId, token),
+  ...server,
+  openLink: (path, hash) => void openFile(path, hash, false),
   onError: (message) => (notice.textContent = message),
 });
 editor.setEnabled(false);
 
 const showOutline = outline(editor.view, element("outline"), element("outline-toggle") as HTMLButtonElement);
 const showCounts = counts(editor.view, element("counts"));
+const updateFind = findBar(editor.view, element("find-bar"), element("find-toggle") as HTMLButtonElement);
 let pending = 0;
 editor.onUpdate(() => {
+  updateFind();
   // Recounting a long document on every keystroke would slow typing.
   clearTimeout(pending);
   pending = window.setTimeout(() => {
@@ -38,7 +62,18 @@ editor.onUpdate(() => {
     showCounts();
   }, 150);
 });
-const showName = switcher(element("document-name") as HTMLButtonElement, element("document-menu"), docId, token);
+
+const nameButton = element("document-name") as HTMLButtonElement;
+const showName = switcher(nameButton, element("document-menu"), docId, token, (path) => openFile(path, "", true));
+exportMenu(
+  element("export-toggle") as HTMLButtonElement,
+  element("export-menu"),
+  editor.view.dom,
+  () => nameButton.textContent?.trim() || "document",
+  (message) => (notice.textContent = message),
+);
+
+let jumpedInitialHash = false;
 session = new Session(
   {
     ...editor,
@@ -46,6 +81,10 @@ session = new Session(
       editor.setSource(source);
       showFrontMatter();
       void showName();
+      if (!jumpedInitialHash && location.hash) {
+        jumpedInitialHash = true;
+        requestAnimationFrame(() => jumpToAnchor(editor.view, location.hash));
+      }
     },
     setEnabled(enabled) {
       editor.setEnabled(enabled);
@@ -80,6 +119,15 @@ editor.view.dom.addEventListener("click", (event) => {
   }
 });
 editor.view.dom.addEventListener("compositionend", () => session.input());
+
+// Ctrl/Cmd+S flushes pending edits to Zed instead of opening the browser's Save Page dialog.
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    session?.flush();
+    flashNotice("Synced to Zed (save in Zed to write to disk)");
+  }
+});
 
 /**
  * Connects once the server answers a plain request. Failed WebSocket attempts

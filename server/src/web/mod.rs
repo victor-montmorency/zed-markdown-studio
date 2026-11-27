@@ -6,10 +6,12 @@
 
 mod images;
 
+use std::collections::HashSet;
 use std::io;
 use std::net::Ipv4Addr;
-use std::path::PathBuf;
+use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket};
@@ -23,10 +25,11 @@ use rust_embed::RustEmbed;
 use serde::Deserialize;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::unbounded_channel;
-use tower_lsp::lsp_types::MessageType;
+use tower_lsp::lsp_types::{MessageType, Url};
 use tower_lsp::Client;
 
 use crate::config::Config;
+use crate::paths::{locate, percent_decode};
 use crate::sync::{Action, ClientMessage, DocId, Hub};
 use crate::zed;
 
@@ -76,6 +79,10 @@ impl WebServer {
             .route("/s/{token}/{*path}", get(asset))
             .route("/s/{token}/file", get(file))
             .route("/s/{token}/docs", get(documents))
+            .route(
+                "/s/{token}/open",
+                post(open_document).layer(DefaultBodyLimit::max(4 * 1024)),
+            )
             // Lets the page check its token before opening a WebSocket.
             .route("/s/{token}/ping", get(|| async { StatusCode::NO_CONTENT }))
             .route(
@@ -282,13 +289,157 @@ fn document_path(app: &App, doc: DocId) -> Option<PathBuf> {
     app.hub.lock().unwrap().uri(doc)?.to_file_path().ok()
 }
 
-/// The documents open in Zed, for the page's document menu.
+/// Maximum workspace Markdown files returned for the switcher.
+const MAX_WORKSPACE_FILES: usize = 500;
+const MAX_WALK_DEPTH: usize = 12;
+
+fn is_markdown(path: &FsPath) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        matches!(
+            e.to_ascii_lowercase().as_str(),
+            "md" | "markdown" | "mdown" | "mkd" | "mdx"
+        )
+    })
+}
+
+fn skip_dir(name: &str) -> bool {
+    name.starts_with('.')
+        || matches!(
+            name,
+            "node_modules" | "target" | "dist" | "build" | "vendor" | "venv" | "__pycache__"
+        )
+}
+
+fn collect_markdown_files(
+    root: &FsPath,
+    canonical_root: &FsPath,
+    dir: &FsPath,
+    depth: usize,
+    open_paths: &HashSet<PathBuf>,
+    seen: &mut HashSet<PathBuf>,
+    out: &mut Vec<serde_json::Value>,
+) {
+    if depth > MAX_WALK_DEPTH || out.len() >= MAX_WORKSPACE_FILES {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut children: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|entry| entry.path()))
+        .collect();
+    children.sort();
+    for path in children {
+        if out.len() >= MAX_WORKSPACE_FILES {
+            return;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !skip_dir(name) {
+                collect_markdown_files(
+                    root,
+                    canonical_root,
+                    &path,
+                    depth + 1,
+                    open_paths,
+                    seen,
+                    out,
+                );
+            }
+        } else if meta.is_file() && is_markdown(&path) {
+            let Ok(canonical) = path.canonicalize() else {
+                continue;
+            };
+            if !canonical.starts_with(canonical_root)
+                || open_paths.contains(&canonical)
+                || !seen.insert(canonical)
+            {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let name = path
+                .file_name()
+                .map_or_else(|| rel.clone(), |n| n.to_string_lossy().into_owned());
+            out.push(serde_json::json!({ "name": name, "path": rel }));
+        }
+    }
+}
+
+fn workspace_markdown_files(
+    roots: &[PathBuf],
+    open_paths: &HashSet<PathBuf>,
+) -> Vec<serde_json::Value> {
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+    for root in roots {
+        if let Ok(canonical_root) = root.canonicalize() {
+            collect_markdown_files(
+                root,
+                &canonical_root,
+                root,
+                0,
+                open_paths,
+                &mut seen,
+                &mut found,
+            );
+        }
+    }
+    found.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    found
+}
+
+/// Resolves a Markdown link or workspace path safely within workspace roots or
+/// the current document's directory.
+fn resolve_markdown(
+    document: Option<&FsPath>,
+    roots: &[PathBuf],
+    raw: &str,
+    from_root: bool,
+) -> Option<PathBuf> {
+    let decoded = percent_decode(raw);
+    let candidate = if from_root {
+        let rel = decoded.strip_prefix('/').unwrap_or(&decoded);
+        roots
+            .iter()
+            .map(|r| r.join(rel))
+            .find(|p| p.is_file())
+            .or_else(|| document.and_then(|d| locate(d, roots, &decoded)))?
+    } else {
+        locate(document?, roots, &decoded)?
+    };
+    let target = candidate.canonicalize().ok()?;
+    let allowed = roots
+        .iter()
+        .map(PathBuf::as_path)
+        .chain(document.and_then(FsPath::parent))
+        .filter_map(|dir| dir.canonicalize().ok())
+        .any(|dir| target.starts_with(dir));
+    (allowed && target.is_file() && is_markdown(&target)).then_some(target)
+}
+
+/// The documents open in Zed, plus other Markdown files in the workspace.
 async fn documents(State(app): State<App>) -> Response {
     let open = app.hub.lock().unwrap().documents();
+    let mut open_paths = HashSet::new();
     let mut listed: Vec<serde_json::Value> = open
         .into_iter()
         .map(|(id, uri)| {
             let path = uri.to_file_path().ok();
+            if let Some(canonical) = path.as_ref().and_then(|p| p.canonicalize().ok()) {
+                open_paths.insert(canonical);
+            }
             // Shown relative to its workspace folder, when it is in one.
             let shown = path.as_ref().map_or_else(
                 || uri.to_string(),
@@ -309,7 +460,61 @@ async fn documents(State(app): State<App>) -> Response {
         })
         .collect();
     listed.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
-    Json(serde_json::json!({ "documents": listed })).into_response()
+    let roots = app.roots.clone();
+    let workspace =
+        tokio::task::spawn_blocking(move || workspace_markdown_files(&roots, &open_paths))
+            .await
+            .unwrap_or_default();
+    Json(serde_json::json!({ "documents": listed, "workspace": workspace })).into_response()
+}
+
+#[derive(Deserialize)]
+struct OpenRequest {
+    doc: DocId,
+    path: String,
+    #[serde(default)]
+    from_root: bool,
+}
+
+/// Opens a workspace or linked Markdown file in Zed and returns its document id.
+async fn open_document(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(body): Json<OpenRequest>,
+) -> Response {
+    if !own_origin(&headers, app.port) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let document = document_path(&app, body.doc);
+    let Some(target) =
+        resolve_markdown(document.as_deref(), &app.roots, &body.path, body.from_root)
+    else {
+        return (
+            StatusCode::NOT_FOUND,
+            "Markdown file not found in workspace.",
+        )
+            .into_response();
+    };
+    let Ok(uri) = Url::from_file_path(&target) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    if let Some(id) = app.hub.lock().unwrap().id_of(&uri) {
+        return Json(serde_json::json!({ "id": id.to_string() })).into_response();
+    }
+    if !zed::open_file(app.client.clone(), uri.clone()).await {
+        return (StatusCode::BAD_GATEWAY, "Zed could not open the file.").into_response();
+    }
+    for _ in 0..100 {
+        if let Some(id) = app.hub.lock().unwrap().id_of(&uri) {
+            return Json(serde_json::json!({ "id": id.to_string() })).into_response();
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    (
+        StatusCode::GATEWAY_TIMEOUT,
+        "Timed out waiting for Zed to open the file.",
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]
@@ -460,4 +665,76 @@ async fn session(app: App, doc: DocId, mut socket: WebSocket) {
         }
     }
     app.hub.lock().unwrap().disconnect(id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("mds-web-{label}-{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn lists_workspace_markdown_and_skips_ignored_and_open() {
+        let root = temp_dir("walk");
+        fs::create_dir_all(root.join("notes")).unwrap();
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+        fs::write(root.join("a.md"), "# A").unwrap();
+        fs::write(root.join("notes/b.markdown"), "# B").unwrap();
+        fs::write(root.join("notes/c.txt"), "not md").unwrap();
+        fs::write(root.join(".git/secret.md"), "# hidden").unwrap();
+        fs::write(root.join("node_modules/pkg/readme.md"), "# dep").unwrap();
+
+        let open = HashSet::from([root.join("a.md").canonicalize().unwrap()]);
+        let found = workspace_markdown_files(std::slice::from_ref(&root), &open);
+        let paths: Vec<&str> = found.iter().filter_map(|v| v["path"].as_str()).collect();
+        assert_eq!(paths, vec!["notes/b.markdown"]);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolves_only_markdown_inside_workspace() {
+        let outer = temp_dir("outer");
+        let root = outer.join("ws");
+        fs::create_dir_all(root.join("sub")).unwrap();
+        let doc = root.join("sub/doc.md");
+        let target = root.join("other.md");
+        let secret = outer.join("outside.md");
+        let non_md = root.join("data.txt");
+        fs::write(&doc, "# Doc").unwrap();
+        fs::write(&target, "# Other").unwrap();
+        fs::write(&secret, "# Outside").unwrap();
+        fs::write(&non_md, "hi").unwrap();
+
+        let roots = vec![root.clone()];
+        assert_eq!(
+            resolve_markdown(Some(&doc), &roots, "../other.md", false),
+            Some(target.canonicalize().unwrap())
+        );
+        assert_eq!(
+            resolve_markdown(Some(&doc), &roots, "other.md", true),
+            Some(target.canonicalize().unwrap())
+        );
+        assert_eq!(
+            resolve_markdown(Some(&doc), &roots, "../../outside.md", false),
+            None
+        );
+        assert_eq!(
+            resolve_markdown(Some(&doc), &roots, "../data.txt", false),
+            None
+        );
+
+        let _ = fs::remove_dir_all(&outer);
+    }
 }

@@ -90,11 +90,13 @@ header button[aria-expanded="true"] {
   font-weight: 600;
 }
 
-#switcher {
+#switcher,
+#export-picker {
   position: relative;
 }
 
-#document-menu {
+#document-menu,
+#export-menu {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
@@ -109,23 +111,64 @@ header button[aria-expanded="true"] {
   box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
 }
 
-#document-menu a {
+#export-menu {
+  left: auto;
+  right: 0;
+  min-width: 14em;
+}
+
+#document-menu a,
+#document-menu button.workspace-file,
+#export-menu button {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  box-sizing: border-box;
   padding: 0.4em 0.6em;
+  border: 0;
   border-radius: 4px;
+  background: none;
   color: inherit;
+  font: inherit;
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
 }
 
 #document-menu a:hover,
-#document-menu a:focus-visible {
+#document-menu a:focus-visible,
+#document-menu button.workspace-file:hover,
+#document-menu button.workspace-file:focus-visible,
+#export-menu button:hover,
+#export-menu button:focus-visible {
   background: light-dark(#eef2ff, #2a3142);
   outline: none;
 }
 
 #document-menu a[aria-current] {
   font-weight: 600;
+}
+
+#document-menu .menu-filter {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 0.35em;
+  padding: 0.35em 0.55em;
+  border: 1px solid light-dark(#d4d4d4, #444444);
+  border-radius: 4px;
+  background: light-dark(#fafafa, #1c1c1c);
+  color: inherit;
+  font: inherit;
+}
+
+#document-menu .section-label {
+  margin: 0.5em 0.6em 0.2em;
+  padding-top: 0.4em;
+  border-top: 1px solid light-dark(#eeeeee, #333333);
+  font-size: 0.78em;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 #document-menu small,
@@ -225,4 +268,223 @@ header button[aria-expanded="true"] {
 #editor.handle-held .ProseMirror-selectednode {
   outline: none !important;
   background: none !important;
+}
+
+/* Delete button on the right side of the hovered block. */
+#editor .milkdown {
+  position: relative;
+}
+
+#editor .block-delete-button {
+  position: absolute;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: light-dark(#888888, #777777);
+  cursor: pointer;
+  transition: opacity 0.15s, background-color 0.15s, color 0.15s;
+}
+
+#editor .block-delete-button[data-show="false"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#editor .block-delete-button:hover,
+#editor .block-delete-button:focus-visible {
+  background: light-dark(#fee2e2, #451a1a);
+  color: light-dark(#b91c1c, #f87171);
+  outline: none;
+}
+
+/* Find & Replace bar. */
+#find-bar {
+  position: fixed;
+  top: 3rem;
+  right: 1rem;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35em;
+  padding: 0.45em;
+  background: light-dark(#ffffff, #242424);
+  border: 1px solid light-dark(#d4d4d4, #3a3a3a);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
+}
+
+#find-bar[hidden],
+#find-replace-row[hidden] {
+  display: none;
+}
+
+#find-bar .find-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+}
+
+#find-bar input {
+  width: 14em;
+  padding: 0.25em 0.5em;
+  border: 1px solid light-dark(#d4d4d4, #444444);
+  border-radius: 4px;
+  background: light-dark(#fafafa, #1a1a1a);
+  color: inherit;
+  font: inherit;
+}
+
+#find-bar button {
+  padding: 0.25em 0.5em;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#find-bar button:hover:not(:disabled) {
+  background: light-dark(#eeeeee, #333333);
+}
+
+#find-bar button[aria-pressed="true"] {
+  background: light-dark(#dbeafe, #1e3a5f);
+  border-color: light-dark(#93c5fd, #3b82f6);
+}
+
+#find-bar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#find-count {
+  min-width: 4.5em;
+  text-align: center;
+  font-size: 0.85em;
+  color: light-dark(#666666, #999999);
+}
+
+#editor .search-match {
+  background: light-dark(#fef08a, #713f12);
+  border-radius: 2px;
+}
+
+#editor .search-match-active {
+  background: light-dark(#fb923c, #c2410c);
+  color: light-dark(#111111, #ffffff);
+  outline: 1px solid light-dark(#ea580c, #fdba74);
+}
+
+/* GitHub-style callouts (> [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION]). */
+#editor .ProseMirror blockquote.callout {
+  padding: 0.65em 1em;
+  border-left-width: 4px;
+  border-left-style: solid;
+  border-radius: 6px;
+}
+
+#editor .ProseMirror blockquote.callout .callout-tag {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+#editor .ProseMirror blockquote.callout-note {
+  border-left-color: light-dark(#0969da, #4493f8);
+  background: light-dark(#ddf4ff66, #1f6feb1f);
+}
+#editor .ProseMirror blockquote.callout-note .callout-tag {
+  color: light-dark(#0969da, #58a6ff);
+}
+
+#editor .ProseMirror blockquote.callout-tip {
+  border-left-color: light-dark(#1a7f37, #3fb950);
+  background: light-dark(#dafbe166, #2386361f);
+}
+#editor .ProseMirror blockquote.callout-tip .callout-tag {
+  color: light-dark(#1a7f37, #3fb950);
+}
+
+#editor .ProseMirror blockquote.callout-important {
+  border-left-color: light-dark(#8250df, #a371f7);
+  background: light-dark(#fbefff66, #8957e51f);
+}
+#editor .ProseMirror blockquote.callout-important .callout-tag {
+  color: light-dark(#8250df, #bc8cff);
+}
+
+#editor .ProseMirror blockquote.callout-warning {
+  border-left-color: light-dark(#9a6700, #d29922);
+  background: light-dark(#fff8c566, #9e6a031f);
+}
+#editor .ProseMirror blockquote.callout-warning .callout-tag {
+  color: light-dark(#9a6700, #e3b341);
+}
+
+#editor .ProseMirror blockquote.callout-caution {
+  border-left-color: light-dark(#cf222e, #f85149);
+  background: light-dark(#ffebe966, #da36331f);
+}
+#editor .ProseMirror blockquote.callout-caution .callout-tag {
+  color: light-dark(#cf222e, #f85149);
+}
+
+/* Clean print / Save as PDF layout. */
+@media print {
+  :root {
+    color-scheme: light;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  header,
+  #outline,
+  #front-matter,
+  #find-bar,
+  .milkdown-block-handle,
+  .block-delete-button,
+  .milkdown-table-block .handle,
+  .milkdown-table-block .drag-preview,
+  .milkdown-slash-menu,
+  .milkdown-toolbar,
+  .milkdown-link-preview,
+  .preview-toggle-button,
+  .language-picker,
+  .prosemirror-virtual-cursor {
+    display: none !important;
+  }
+
+  #editor {
+    max-width: none;
+    margin: 0;
+  }
+
+  #editor .milkdown .ProseMirror {
+    min-height: 0;
+    padding: 0;
+  }
+
+  #editor .ProseMirror h1,
+  #editor .ProseMirror h2,
+  #editor .ProseMirror h3,
+  #editor .ProseMirror h4 {
+    break-after: avoid;
+  }
+
+  #editor .ProseMirror pre,
+  #editor .ProseMirror table,
+  #editor .ProseMirror blockquote,
+  #editor .ProseMirror .milkdown-code-block {
+    break-inside: avoid;
+  }
 }

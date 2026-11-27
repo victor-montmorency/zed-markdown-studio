@@ -287,6 +287,109 @@ async function main() {
   await until("the restore", async () => (await js(`${paragraph("Filler paragraph 0.")}.nextElementSibling.textContent`)) === "Filler paragraph 1.");
   await sleep(500);
 
+  // Table handles: dragging a row and then a column reorders the table.
+  change(original.replace("| 1        | 2        |", "| 1        | 2        |\n| 3        | 4        |"));
+  await until("the two-row table", async () => (await js(`document.querySelectorAll(".milkdown-table-block tbody.content-dom tr").length`)) === 3);
+  await sleep(200);
+  async function dragTable(cellText, role, targetText) {
+    const cellPos = (label) =>
+      js(`(() => { const c = [...document.querySelectorAll(".milkdown-table-block tbody.content-dom td, .milkdown-table-block tbody.content-dom th")].find((el) => el.textContent === ${JSON.stringify(label)}); c.scrollIntoView({ block: "center" }); const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`);
+    const src = await cellPos(cellText);
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...src });
+    await sleep(150);
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: src.x + 2, y: src.y });
+    await until(`table ${role}`, () => js(`document.querySelector('[data-role="${role}"]')?.dataset.show === "true"`));
+    await sleep(150);
+    const handle = await js(`(() => { const r = document.querySelector('[data-role="${role}"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`);
+    const dst = await cellPos(targetText);
+    await cdp("Input.setInterceptDrags", { enabled: true });
+    const grabbed = new Promise((resolve) => (dragHook = resolve));
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...handle });
+    await cdp("Input.dispatchMouseEvent", { type: "mousePressed", ...handle, button: "left", clickCount: 1 });
+    for (let i = 1; i <= 5; i++) {
+      await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: handle.x + i * 6, y: handle.y + i * 6, button: "left", buttons: 1 });
+      await sleep(25);
+    }
+    const dragData = await grabbed;
+    assert.ok(dragData.items.some((item) => item.mimeType === "application/x-milkdown-table"), "table drag carries data for Firefox");
+    for (const type of ["dragEnter", "dragOver", "dragOver", "drop"]) {
+      await cdp("Input.dispatchDragEvent", { type, ...dst, data: dragData });
+      await sleep(50);
+    }
+    await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", ...dst, button: "left", clickCount: 1 });
+    await js(`document.querySelector('[data-role="${role}"]').dispatchEvent(new DragEvent("dragend", { bubbles: true }))`);
+    await cdp("Input.setInterceptDrags", { enabled: false });
+  }
+  await dragTable("1", "row-drag-handle", "3");
+  await until("the row move", () => /\| 3\s+\| 4\s+\|\n\| 1\s+\| 2\s+\|/.test(text));
+  // Dragging a column immediately afterwards while the moved row is still selected.
+  await dragTable("Column A", "col-drag-handle", "Column B");
+  await until("the column move", () => /\| Column B \| Column A \|\n\| -+ \| -+ \|\n\| 4\s+\| 3\s+\|\n\| 2\s+\| 1\s+\|/.test(text));
+  passed("dragging table rows and columns reorders them");
+  change(original);
+  await until("the table restore", async () => (await js(`document.querySelectorAll(".milkdown-table-block tbody.content-dom tr").length`)) === 2);
+  await sleep(500);
+
+  // Right-side block delete button: appears on the right and deletes the block.
+  const delAt = await js(`(() => { const p = ${paragraph("Filler paragraph 2.")}; p.scrollIntoView({ block: "center" }); const r = p.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), right: r.right } })()`);
+  await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: delAt.x, y: delAt.y });
+  await sleep(150);
+  await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: delAt.x + 5, y: delAt.y });
+  await until("delete button", () => js(`document.querySelector(".block-delete-button")?.dataset.show === "true"`));
+  const delBtn = await js(`(() => { const r = document.querySelector(".block-delete-button").getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), left: r.left } })()`);
+  assert.ok(delBtn.left >= delAt.right, "delete button sits to the right of the block");
+  await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: delBtn.x, y: delBtn.y });
+  await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: delBtn.x, y: delBtn.y, button: "left", clickCount: 1 });
+  await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: delBtn.x, y: delBtn.y, button: "left", clickCount: 1 });
+  await until("the block deletion", () => !text.includes("Filler paragraph 2."));
+  passed("right-side block delete button removes the hovered block");
+  change(original);
+  await until("delete restore", () => js(`!!${paragraph("Filler paragraph 2.")}`));
+  await sleep(400);
+
+  // Find & Replace (Ctrl+F / Ctrl+H).
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "f", code: "KeyF", modifiers: 2, windowsVirtualKeyCode: 70 });
+  await until("find bar", () => js(`!document.getElementById("find-bar").hidden`));
+  await type("Filler paragraph 10");
+  await until("match count", async () => (await js(`document.getElementById("find-count").textContent`)) === "1 / 1");
+  assert.ok(await js(`!!document.querySelector(".search-match-active")`));
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "h", code: "KeyH", modifiers: 2, windowsVirtualKeyCode: 72 });
+  await until("replace row", () => js(`!document.getElementById("find-replace-row").hidden`));
+  await type("Replaced paragraph 10");
+  await click(`document.getElementById("find-replace-one")`);
+  await until("the replacement", () => text.includes("Replaced paragraph 10."));
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await until("find bar closes", () => js(`document.getElementById("find-bar").hidden && !document.querySelector(".search-match")`));
+  passed("find and replace highlights and updates the document");
+  change(original);
+  await until("find restore", () => js(`!!${paragraph("Filler paragraph 10.")}`));
+  await sleep(400);
+
+  // GFM callouts and working #heading anchor links.
+  change(original.replace("Last _line_.", "> [!NOTE]\n> Watch out.\n\n[Jump to filler](#filler-section)\n\nLast _line_."));
+  await until("callout decoration", () => js(`!!document.querySelector("blockquote.callout.callout-note .callout-tag")`));
+  await js(`scrollTo(0, 0)`);
+  await js(`(() => { const a = [...document.querySelectorAll(".ProseMirror a")].find((a) => a.getAttribute("href") === "#filler-section"); a.scrollIntoView({ block: "center" }); a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true })); })()`);
+  await until("anchor jump", () => js(`(() => { const h = [...document.querySelectorAll(".ProseMirror h2")].find((h) => h.textContent === "Filler section"); const t = h.getBoundingClientRect().top; return t > 20 && t < 160 })()`));
+  passed("GFM callouts render and #heading links jump");
+  change(original);
+  await until("callout restore", () => js(`!document.querySelector("blockquote.callout")`));
+  await sleep(400);
+
+  // Workspace file browser in switcher, Ctrl+S flush, and Export menu.
+  writeFileSync(join(workspace, "extra.md"), "# Extra workspace note\n");
+  await click(`document.getElementById("document-name")`);
+  await until("workspace file listed", () => js(`[...document.querySelectorAll("#document-menu button.workspace-file")].some((b) => b.textContent.includes("extra.md"))`));
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await until("switcher closes", () => js(`document.getElementById("document-menu").hidden`));
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "s", code: "KeyS", modifiers: 2, windowsVirtualKeyCode: 83 });
+  await until("Ctrl+S notice", async () => (await js(`document.getElementById("notice").textContent`)).includes("Synced to Zed"));
+  await click(`document.getElementById("export-toggle")`);
+  await until("export menu", () => js(`!document.getElementById("export-menu").hidden && document.querySelectorAll("#export-menu button").length === 3`));
+  await click(`document.getElementById("export-html")`);
+  await until("export notice", async () => (await js(`document.getElementById("notice").textContent`)).includes("Exported x.html"));
+  passed("workspace file browser, Ctrl+S and export menu");
+
   await cursorAfter("Last ");
   await type("typed ");
   await until("the edit", () => text !== original);

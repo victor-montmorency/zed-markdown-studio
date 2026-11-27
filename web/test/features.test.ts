@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import { createEditor } from "../src/editor";
+import { buildCleanHtml, standaloneHtml } from "../src/export";
+import { headingSlug } from "../src/extensions";
+import { findMatches } from "../src/search";
+
+describe("headingSlug", () => {
+  it("matches GitHub heading anchors", () => {
+    expect(headingSlug("Demo document")).toBe("demo-document");
+    expect(headingSlug("Hello, World! (v2)")).toBe("hello-world-v2");
+    expect(headingSlug("foo_bar - baz")).toBe("foo_bar---baz");
+  });
+});
+
+describe("findMatches", () => {
+  it("finds matches case-insensitively, case-sensitively, and across inline marks", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const editor = await createEditor(root, () => {});
+    editor.setSource("Hello **bold** world and HELLO again.\n");
+
+    const insensitive = findMatches(editor.view.state.doc, "hello", false);
+    expect(insensitive).toHaveLength(2);
+
+    const sensitive = findMatches(editor.view.state.doc, "HELLO", true);
+    expect(sensitive).toHaveLength(1);
+
+    const acrossMarks = findMatches(editor.view.state.doc, "Hello bold world", true);
+    expect(acrossMarks).toHaveLength(1);
+    expect(editor.view.state.doc.textBetween(acrossMarks[0]!.from, acrossMarks[0]!.to)).toBe("Hello bold world");
+
+    expect(findMatches(editor.view.state.doc, "", false)).toEqual([]);
+
+    await editor.destroy();
+    root.remove();
+  });
+});
+
+describe("export helpers", () => {
+  it("strips editor chrome and wraps standalone HTML cleanly", () => {
+    const pm = document.createElement("div");
+    pm.innerHTML = `
+      <h1>Title</h1>
+      <p contenteditable="true">Hello <span class="search-match">world</span></p>
+      <div class="milkdown-table-block">
+        <div class="handle cell-handle" draggable="true"></div>
+        <div class="drag-preview"></div>
+        <table class="children"><tbody class="content-dom" data-content-dom="true"><tr><td>A</td></tr></tbody></table>
+      </div>
+      <button class="block-delete-button"></button>
+    `;
+    const clean = buildCleanHtml(pm);
+    expect(clean).toContain("<h1>Title</h1>");
+    expect(clean).toContain("<p>Hello world</p>");
+    expect(clean).toContain("<table><tbody><tr><td>A</td></tr></tbody></table>");
+    expect(clean).not.toContain("cell-handle");
+    expect(clean).not.toContain("drag-preview");
+    expect(clean).not.toContain("block-delete-button");
+    expect(clean).not.toContain("search-match");
+    expect(clean).not.toContain("contenteditable");
+
+    const html = standaloneHtml("A <B> & C", clean);
+    expect(html).toContain("<title>A &lt;B&gt; &amp; C</title>");
+    expect(html).toContain("@media print");
+  });
+});
