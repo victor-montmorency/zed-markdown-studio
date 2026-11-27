@@ -209,8 +209,13 @@ impl LanguageServer for Backend {
                     ..Default::default()
                 }),
                 definition_provider: Some(OneOf::Left(true)),
+                references_provider: Some(OneOf::Left(true)),
                 document_symbol_provider: Some(OneOf::Left(true)),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
+                rename_provider: Some(OneOf::Right(RenameOptions {
+                    prepare_provider: Some(true),
+                    work_done_progress_options: Default::default(),
+                })),
                 document_formatting_provider: Some(OneOf::Left(true)),
                 // Asked for on every cursor move, which is how we follow it.
                 document_highlight_provider: Some(OneOf::Left(true)),
@@ -298,7 +303,26 @@ impl LanguageServer for Backend {
         })];
         if let Some((text, _)) = self.hub.lock().unwrap().content(&uri) {
             let at = byte_at(text, params.range.start);
+            let path = uri.to_file_path().ok();
+            let roots = self.roots.lock().unwrap().clone();
+            for (title, change) in actions::fix_anchor(text, at, path.as_deref(), &roots) {
+                let edit = TextEdit {
+                    range: lsp_range(text, change.range),
+                    new_text: change.text,
+                };
+                offered.push(CodeActionOrCommand::CodeAction(CodeAction {
+                    title: format!("Markdown Studio: {title}"),
+                    kind: Some(CodeActionKind::QUICKFIX),
+                    is_preferred: Some(true),
+                    edit: Some(WorkspaceEdit {
+                        changes: Some(HashMap::from([(uri.clone(), vec![edit])])),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }));
+            }
             let changes = [
+                ("Toggle task checkbox", actions::toggle_task(text, at)),
                 ("Format table", actions::format_table(text, at)),
                 ("Insert table of contents", actions::insert_toc(text, at)),
                 ("Update table of contents", actions::update_toc(text)),
@@ -442,6 +466,74 @@ impl LanguageServer for Backend {
             })
             .collect();
         Ok(Some(edits))
+    }
+
+    async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<Location>>> {
+        let at = params.text_document_position;
+        let uri = at.text_document.uri;
+        let Some(text) = self
+            .hub
+            .lock()
+            .unwrap()
+            .content(&uri)
+            .map(|(text, _)| text.to_owned())
+        else {
+            return Ok(None);
+        };
+        let cursor = byte_at(&text, at.position);
+        let found = navigation::references(&text, cursor, &uri, params.context.include_declaration);
+        Ok((!found.is_empty()).then_some(found))
+    }
+
+    async fn prepare_rename(
+        &self,
+        params: TextDocumentPositionParams,
+    ) -> Result<Option<PrepareRenameResponse>> {
+        let uri = params.text_document.uri;
+        let Some(text) = self
+            .hub
+            .lock()
+            .unwrap()
+            .content(&uri)
+            .map(|(text, _)| text.to_owned())
+        else {
+            return Ok(None);
+        };
+        let cursor = byte_at(&text, params.position);
+        Ok(
+            navigation::prepare_rename(&text, cursor).map(|(range, placeholder)| {
+                PrepareRenameResponse::RangeWithPlaceholder { range, placeholder }
+            }),
+        )
+    }
+
+    async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
+        let at = params.text_document_position;
+        let uri = at.text_document.uri;
+        let Some(text) = self
+            .hub
+            .lock()
+            .unwrap()
+            .content(&uri)
+            .map(|(text, _)| text.to_owned())
+        else {
+            return Ok(None);
+        };
+        let cursor = byte_at(&text, at.position);
+        let Some(edits) = navigation::rename_heading(&text, cursor, &params.new_name) else {
+            return Ok(None);
+        };
+        let text_edits = edits
+            .into_iter()
+            .map(|(range, new_text)| TextEdit {
+                range: lsp_range(&text, range),
+                new_text,
+            })
+            .collect();
+        Ok(Some(WorkspaceEdit {
+            changes: Some(HashMap::from([(uri, text_edits)])),
+            ..Default::default()
+        }))
     }
 
     async fn execute_command(&self, params: ExecuteCommandParams) -> Result<Option<Value>> {

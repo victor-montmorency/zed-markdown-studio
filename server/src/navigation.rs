@@ -8,7 +8,7 @@ use tower_lsp::lsp_types::{
     DocumentSymbol, Location, Position, Range as LspRange, SymbolKind, Url,
 };
 
-use crate::analysis::{outline, Heading};
+use crate::analysis::{outline, slug, Heading};
 use crate::document::position;
 use crate::paths::{is_external, locate, percent_decode};
 
@@ -189,6 +189,133 @@ pub fn hover(
     Some((format!("`{path}`\n\n{snippet}"), link.range.clone()))
 }
 
+/// Finds the exact byte range of the title inside an ATX heading (`## Title ##`).
+fn atx_title_range(text: &str, heading: &Heading) -> Option<Range<usize>> {
+    let raw = text[heading.range.clone()].trim_end_matches('\n');
+    let hashes = raw.bytes().take_while(|&b| b == b'#').count();
+    if hashes == 0 || hashes > 6 {
+        return None;
+    }
+    let after_hashes = &raw[hashes..];
+    let leading_ws = after_hashes.len() - after_hashes.trim_start_matches([' ', '\t']).len();
+    if leading_ws == 0 {
+        return None;
+    }
+    let body = &after_hashes[leading_ws..];
+    // Strip optional closing ` ###` sequence.
+    let trimmed_end = body.trim_end_matches([' ', '\t']);
+    let without_closing = trimmed_end.trim_end_matches('#');
+    let title =
+        if without_closing.len() < trimmed_end.len() && without_closing.ends_with([' ', '\t']) {
+            without_closing.trim_end_matches([' ', '\t'])
+        } else {
+            trimmed_end
+        };
+    if title.is_empty() {
+        return None;
+    }
+    let start = heading.range.start + hashes + leading_ws;
+    Some(start..start + title.len())
+}
+
+/// Prepares a rename when the cursor is on an ATX heading.
+pub fn prepare_rename(text: &str, at: usize) -> Option<(LspRange, String)> {
+    let own = outline(text);
+    let heading = own
+        .headings
+        .iter()
+        .find(|h| h.range.start <= at && at <= h.range.end)?;
+    let title_range = atx_title_range(text, heading)?;
+    Some((
+        lsp_range(text, title_range.clone()),
+        text[title_range].to_owned(),
+    ))
+}
+
+/// Renames an ATX heading and updates all same-document `#anchor` links pointing to it.
+pub fn rename_heading(
+    text: &str,
+    at: usize,
+    new_name: &str,
+) -> Option<Vec<(Range<usize>, String)>> {
+    let new_name = new_name.trim();
+    if new_name.is_empty() || new_name.contains('\n') {
+        return None;
+    }
+    let own = outline(text);
+    let heading = own
+        .headings
+        .iter()
+        .find(|h| h.range.start <= at && at <= h.range.end)?;
+    let title_range = atx_title_range(text, heading)?;
+    let old_slug = &heading.slug;
+    let new_slug = slug(new_name);
+
+    let mut edits = vec![(title_range, new_name.to_owned())];
+    if !new_slug.is_empty() && new_slug != *old_slug {
+        for link in &own.links {
+            if link.image || is_external(&link.target) {
+                continue;
+            }
+            let (path, anchor) = split_target(&link.target);
+            if path.is_empty() && anchor.as_deref() == Some(old_slug.as_str()) {
+                if let Some(raw_anchor) = link.target.strip_prefix('#') {
+                    let link_src = &text[link.range.clone()];
+                    let needle = format!("#{raw_anchor}");
+                    if let Some(rel) = link_src.rfind(&needle) {
+                        let start = link.range.start + rel + 1;
+                        edits.push((start..start + raw_anchor.len(), new_slug.clone()));
+                    }
+                }
+            }
+        }
+    }
+    Some(edits)
+}
+
+/// Finds all same-document references to the heading or `#anchor` under `at`.
+pub fn references(text: &str, at: usize, uri: &Url, include_declaration: bool) -> Vec<Location> {
+    let own = outline(text);
+    let target_slug = own
+        .headings
+        .iter()
+        .find(|h| h.range.start <= at && at <= h.range.end)
+        .map(|h| h.slug.clone())
+        .or_else(|| {
+            let link = own
+                .links
+                .iter()
+                .find(|l| !l.image && l.range.start <= at && at <= l.range.end)?;
+            let (path, anchor) = split_target(&link.target);
+            path.is_empty().then_some(anchor).flatten()
+        });
+    let Some(target_slug) = target_slug else {
+        return Vec::new();
+    };
+    let mut locations = Vec::new();
+    if include_declaration {
+        if let Some(heading) = own.find_heading(&target_slug) {
+            locations.push(Location::new(
+                uri.clone(),
+                lsp_range(text, heading.range.clone()),
+            ));
+        }
+    }
+    for link in &own.links {
+        if link.image || is_external(&link.target) {
+            continue;
+        }
+        let (path, anchor) = split_target(&link.target);
+        if path.is_empty() && anchor.as_deref() == Some(target_slug.as_str()) {
+            locations.push(Location::new(
+                uri.clone(),
+                lsp_range(text, link.range.clone()),
+            ));
+        }
+    }
+    locations
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,5 +368,31 @@ mod tests {
         assert!(preview.contains("Important detail line."));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn renames_heading_and_updates_same_doc_anchors_and_references() {
+        let text = "# Intro\n\n## Old Name\n\nSee [here](#old-name) and [again](#old-name).\n";
+        let at = text.find("Old Name").unwrap();
+        let (_, placeholder) = prepare_rename(text, at).unwrap();
+        assert_eq!(placeholder, "Old Name");
+
+        let uri = Url::parse("file:///tmp/test.md").unwrap();
+        let refs = references(text, at, &uri, true);
+        assert_eq!(refs.len(), 3);
+        let refs_no_decl = references(text, text.find("#old-name").unwrap(), &uri, false);
+        assert_eq!(refs_no_decl.len(), 2);
+
+        let mut edits = rename_heading(text, at, "New Title").unwrap();
+        assert_eq!(edits.len(), 3);
+        edits.sort_by_key(|(r, _)| r.start);
+        let mut out = text.to_owned();
+        for (range, replacement) in edits.into_iter().rev() {
+            out.replace_range(range, &replacement);
+        }
+        assert_eq!(
+            out,
+            "# Intro\n\n## New Title\n\nSee [here](#new-title) and [again](#new-title).\n"
+        );
     }
 }

@@ -1,10 +1,13 @@
 //! Edits offered as code actions: the table of contents and table formatting.
 
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 
 use unicode_width::UnicodeWidthStr;
 
 use crate::analysis::{outline, Outline};
+use crate::diagnostics::outline_of;
+use crate::paths::{is_external, locate, percent_decode};
 
 /// A replacement of a byte range.
 #[derive(Debug, PartialEq)]
@@ -120,6 +123,150 @@ fn pad(cell: &str, width: usize, left: bool, right: bool) -> String {
         _ => 0,
     };
     format!("{}{cell}{}", " ".repeat(before), " ".repeat(space - before))
+}
+
+/// Toggles a task list checkbox (`[ ]` ↔ `[x]`) on the line containing `at`.
+pub fn toggle_task(text: &str, at: usize) -> Option<Change> {
+    let own = outline(text);
+    if own.code_blocks.iter().any(|r| r.contains(&at)) {
+        return None;
+    }
+    let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = text[at..].find('\n').map_or(text.len(), |i| at + i);
+    let line = &text[line_start..line_end];
+
+    let mut idx = 0;
+    let bytes = line.as_bytes();
+    while idx < bytes.len() && matches!(bytes[idx], b' ' | b'\t' | b'>') {
+        idx += 1;
+    }
+    let rest = &line[idx..];
+    let marker_len = if rest.starts_with("- ") || rest.starts_with("* ") || rest.starts_with("+ ") {
+        2
+    } else {
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if digits > 0
+            && matches!(rest.as_bytes().get(digits), Some(b'.' | b')'))
+            && rest.as_bytes().get(digits + 1) == Some(&b' ')
+        {
+            digits + 2
+        } else {
+            return None;
+        }
+    };
+    let box_start = line_start + idx + marker_len;
+    let after = &text[box_start..line_end];
+    if after.starts_with("[ ] ") || after == "[ ]" {
+        Some(Change {
+            range: box_start + 1..box_start + 2,
+            text: "x".into(),
+        })
+    } else if after.starts_with("[x] ")
+        || after.starts_with("[X] ")
+        || after == "[x]"
+        || after == "[X]"
+    {
+        Some(Change {
+            range: box_start + 1..box_start + 2,
+            text: " ".into(),
+        })
+    } else {
+        None
+    }
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut curr = vec![0; b.len() + 1];
+    for (i, &ca) in a.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, &cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[b.len()]
+}
+
+/// Suggests quick-fix anchor replacements when the link at `at` has a broken `#anchor`.
+pub fn fix_anchor(
+    text: &str,
+    at: usize,
+    document: Option<&Path>,
+    roots: &[PathBuf],
+) -> Vec<(String, Change)> {
+    let own = outline(text);
+    let Some((link_target, link_range)) = own
+        .links
+        .iter()
+        .find(|l| !l.image && l.range.start <= at && at <= l.range.end)
+        .map(|l| (l.target.clone(), l.range.clone()))
+    else {
+        return Vec::new();
+    };
+    if is_external(&link_target) {
+        return Vec::new();
+    }
+    let Some((raw_path, raw_anchor)) = link_target.split_once('#') else {
+        return Vec::new();
+    };
+    let anchor = percent_decode(raw_anchor);
+    if anchor.is_empty() {
+        return Vec::new();
+    }
+    let path = percent_decode(raw_path.split('?').next().unwrap_or_default());
+    let target_outline = if path.is_empty() {
+        own
+    } else {
+        let Some(file) = document.and_then(|d| locate(d, roots, &path)) else {
+            return Vec::new();
+        };
+        let Some(other) = outline_of(&file) else {
+            return Vec::new();
+        };
+        other
+    };
+    if target_outline.has_anchor(&anchor) {
+        return Vec::new();
+    }
+
+    // Locate the `#raw_anchor` span inside the raw Markdown link text.
+    let link_src = &text[link_range.clone()];
+    let needle = format!("#{raw_anchor}");
+    let Some(rel_pos) = link_src.rfind(&needle) else {
+        return Vec::new();
+    };
+    let replace_range =
+        (link_range.start + rel_pos + 1)..(link_range.start + rel_pos + needle.len());
+
+    let lower = anchor.to_lowercase();
+    let mut ranked: Vec<(usize, String)> = target_outline
+        .headings
+        .iter()
+        .filter_map(|h| {
+            let d = edit_distance(&lower, &h.slug);
+            let close = d <= 3 || h.slug.starts_with(&lower) || h.slug.contains(&lower);
+            close.then_some((d, h.slug.clone()))
+        })
+        .collect();
+    ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    ranked.dedup_by(|a, b| a.1 == b.1);
+    ranked
+        .into_iter()
+        .take(3)
+        .map(|(_, slug)| {
+            (
+                format!("Change anchor to #{slug}"),
+                Change {
+                    range: replace_range.clone(),
+                    text: slug,
+                },
+            )
+        })
+        .collect()
 }
 
 /// Aligns the columns of the table containing `at`.
@@ -299,5 +446,38 @@ mod tests {
         assert!(out.contains("| x   | y   |"));
         assert!(out.contains("| aa  | bb  |"));
         assert!(format_document(&out).is_empty());
+    }
+
+    #[test]
+    fn toggles_task_checkbox() {
+        let text = "- [ ] todo\n> 1. [x] done\n";
+        assert_eq!(
+            apply(text, toggle_task(text, 4).unwrap()),
+            "- [x] todo\n> 1. [x] done\n"
+        );
+        assert_eq!(
+            apply(text, toggle_task(text, 16).unwrap()),
+            "- [ ] todo\n> 1. [ ] done\n"
+        );
+        assert_eq!(toggle_task("plain line\n", 2), None);
+    }
+
+    #[test]
+    fn suggests_closest_anchor_fix() {
+        let text = "# Setup Guide\n\n## Usage\n\nSee [setup](#setup-guid).\n";
+        let at = text.find("#setup-guid").unwrap();
+        let fixes = fix_anchor(text, at, None, &[]);
+        assert_eq!(fixes.len(), 1);
+        assert_eq!(fixes[0].0, "Change anchor to #setup-guide");
+        assert_eq!(
+            apply(
+                text,
+                Change {
+                    range: fixes[0].1.range.clone(),
+                    text: fixes[0].1.text.clone()
+                }
+            ),
+            "# Setup Guide\n\n## Usage\n\nSee [setup](#setup-guide).\n"
+        );
     }
 }
