@@ -1,10 +1,15 @@
 /** What Markdown Studio adds to or changes in the Crepe editor. */
 import { codeBlockConfig } from "@milkdown/kit/component/code-block";
 import { TableNodeView } from "@milkdown/kit/component/table-block";
-import { editorViewOptionsCtx } from "@milkdown/kit/core";
+import { commandsCtx, editorViewCtx, editorViewOptionsCtx } from "@milkdown/kit/core";
 import type { Ctx } from "@milkdown/kit/ctx";
 import { uploadConfig } from "@milkdown/kit/plugin/upload";
-import { imageSchema } from "@milkdown/kit/preset/commonmark";
+import {
+  addBlockTypeCommand,
+  clearTextInCurrentBlockCommand,
+  codeBlockSchema,
+  imageSchema,
+} from "@milkdown/kit/preset/commonmark";
 import { tableSchema } from "@milkdown/kit/preset/gfm";
 import type { Node } from "@milkdown/kit/prose/model";
 import { NodeSelection, Plugin, TextSelection } from "@milkdown/kit/prose/state";
@@ -114,7 +119,39 @@ export function moveBlock(view: EditorView, delta: -1 | 1): boolean {
   return true;
 }
 
-/** Enter at the end of a done task starts an open task; Alt+Up/Down reorders blocks. */
+/** Duplicates the current list item (within its list) or top-level block right below it. */
+export function duplicateBlock(view: EditorView): boolean {
+  const { state } = view;
+  const { $from, $to } = state.selection;
+  if ($from.depth === 0) return false;
+
+  let containerDepth = 0;
+  for (let d = $from.depth; d >= 1; d--) {
+    if ($from.node(d).type.name === "list_item" && d - 1 >= 1) {
+      const sameItem = $to.depth >= d && $to.before(d) === $from.before(d);
+      if (sameItem) {
+        containerDepth = d - 1;
+        break;
+      }
+    }
+  }
+
+  const blockDepth = containerDepth + 1;
+  if ($to.depth < blockDepth || $to.before(blockDepth) !== $from.before(blockDepth)) return false;
+
+  const blockStart = $from.before(blockDepth);
+  const blockNode = $from.node(blockDepth);
+  const insertAt = blockStart + blockNode.nodeSize;
+  const relAnchor = state.selection.anchor - blockStart;
+  const relHead = state.selection.head - blockStart;
+
+  const tr = state.tr.insert(insertAt, blockNode.copy(blockNode.content));
+  tr.setSelection(TextSelection.create(tr.doc, insertAt + relAnchor, insertAt + relHead)).scrollIntoView();
+  view.dispatch(tr);
+  return true;
+}
+
+/** Enter at the end of a done task starts an open task; Alt+Up/Down reorders; Ctrl+Shift+D duplicates. */
 export function configureLists(ctx: Ctx) {
   ctx.update(editorViewOptionsCtx, (options) => ({
     ...options,
@@ -122,6 +159,12 @@ export function configureLists(ctx: Ctx) {
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !view.composing) {
         if (event.key === "ArrowUp") return moveBlock(view, -1);
         if (event.key === "ArrowDown") return moveBlock(view, 1);
+      }
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && !view.composing) {
+        if (event.key.toLowerCase() === "d") {
+          event.preventDefault();
+          return duplicateBlock(view);
+        }
       }
       if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || view.composing) return false;
       const { $from, empty } = view.state.selection;
@@ -522,4 +565,68 @@ export function blockDeleteButton(root: HTMLElement, view: EditorView) {
   view.dom.addEventListener("keydown", hide);
   root.addEventListener("dragstart", hide, true);
   addEventListener("scroll", hide, { passive: true });
+}
+
+const MERMAID_ICON =
+  '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M4 4h6v5H4V4Zm10 0h6v5h-6V4ZM9 15h6v5H9v-5ZM7 9v3h5v3m5-6v3h-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+const CALLOUT_ICON =
+  '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-6h2v6Zm0-8h-2V7h2v2Z"/></svg>';
+
+interface SlashBuilder {
+  getGroup(key: string): { addItem(key: string, item: { label: string; icon: string; onRun: (ctx: Ctx) => void }): unknown };
+  addGroup(key: string, label: string): { addItem(key: string, item: { label: string; icon: string; onRun: (ctx: Ctx) => void }): unknown };
+}
+
+/** Adds Mermaid diagrams and GFM callouts to Crepe's `/` slash menu. */
+export function extendSlashMenu(builder: SlashBuilder) {
+  try {
+    builder.getGroup("advanced").addItem("mermaid", {
+      label: "Mermaid Diagram",
+      icon: MERMAID_ICON,
+      onRun: (ctx) => {
+        const commands = ctx.get(commandsCtx);
+        commands.call(clearTextInCurrentBlockCommand.key);
+        commands.call(addBlockTypeCommand.key, {
+          nodeType: codeBlockSchema.type(ctx),
+          attrs: { language: "mermaid" },
+        });
+      },
+    });
+  } catch {
+    // Ignore if Crepe's advanced group was disabled.
+  }
+
+  const callouts = builder.addGroup("callouts", "Callouts");
+  const kinds: [string, string][] = [
+    ["note", "Note Callout"],
+    ["tip", "Tip Callout"],
+    ["important", "Important Callout"],
+    ["warning", "Warning Callout"],
+    ["caution", "Caution Callout"],
+  ];
+  for (const [kind, label] of kinds) {
+    callouts.addItem(`callout-${kind}`, {
+      label,
+      icon: CALLOUT_ICON,
+      onRun: (ctx) => {
+        const commands = ctx.get(commandsCtx);
+        commands.call(clearTextInCurrentBlockCommand.key);
+        const view = ctx.get(editorViewCtx);
+        const { state } = view;
+        const { schema, selection } = state;
+        const $from = selection.$from;
+        const blockStart = $from.depth >= 1 ? $from.before(1) : 0;
+        const blockNode = state.doc.nodeAt(blockStart);
+        if (!blockNode || !schema.nodes.blockquote || !schema.nodes.paragraph) return;
+        const header = schema.nodes.paragraph.create(null, schema.text(`[!${kind.toUpperCase()}]`));
+        const body = schema.nodes.paragraph.create();
+        const quote = schema.nodes.blockquote.create(null, [header, body]);
+        const tr = state.tr.replaceWith(blockStart, blockStart + blockNode.nodeSize, quote);
+        // Place cursor inside the empty body paragraph.
+        const bodyPos = blockStart + 1 + header.nodeSize + 1;
+        tr.setSelection(TextSelection.create(tr.doc, bodyPos)).scrollIntoView();
+        view.dispatch(tr);
+      },
+    });
+  }
 }

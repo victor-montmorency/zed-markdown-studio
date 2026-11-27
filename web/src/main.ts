@@ -6,6 +6,7 @@ import { jumpToAnchor } from "./extensions";
 import { lightbox } from "./lightbox";
 import { counts, outline } from "./outline";
 import { findBar } from "./search";
+import { shortcutsDialog } from "./shortcuts";
 import { connection } from "./server";
 import { switcher } from "./switcher";
 import { coalesce, Session, type ServerMessage } from "./sync";
@@ -71,10 +72,54 @@ exportMenu(
   element("export-menu"),
   editor.view.dom,
   () => nameButton.textContent?.trim() || "document",
-  () => editor.getSource(),
+  () => (sourceMode ? sourceArea.value : editor.getSource()),
   (message) => (notice.textContent = message),
 );
 lightbox(element("editor"));
+shortcutsDialog(element("shortcuts-toggle") as HTMLButtonElement);
+
+// Raw Markdown source mode (Ctrl+Shift+M), synced through the same Session.
+const sourceButton = element("source-toggle") as HTMLButtonElement;
+const sourceArea = element("source-editor") as HTMLTextAreaElement;
+let sourceMode = false;
+function setSourceMode(next: boolean) {
+  if (next === sourceMode) return;
+  sourceMode = next;
+  sourceButton.setAttribute("aria-pressed", String(next));
+  if (next) {
+    sourceArea.value = editor.getSource();
+    editorRoot.hidden = true;
+    frontMatter.hidden = true;
+    sourceArea.hidden = false;
+    sourceArea.focus();
+  } else {
+    editor.setSource(sourceArea.value);
+    showFrontMatter();
+    sourceArea.hidden = true;
+    editorRoot.hidden = false;
+    showOutline();
+    showCounts();
+    editor.view.focus();
+  }
+}
+sourceButton.addEventListener("click", () => setSourceMode(!sourceMode));
+sourceArea.addEventListener("input", () => session?.input());
+sourceArea.addEventListener("blur", () => session?.flush());
+sourceArea.addEventListener("keydown", (event) => {
+  if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    const start = sourceArea.selectionStart;
+    const end = sourceArea.selectionEnd;
+    sourceArea.setRangeText("  ", start, end, "end");
+    session?.input();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === "m") {
+    event.preventDefault();
+    setSourceMode(!sourceMode);
+  }
+});
 
 // Reading width toggle (Normal / Wide), persisted in localStorage.
 const WIDTH_KEY = "markdown-studio.width";
@@ -115,9 +160,14 @@ let jumpedInitialHash = false;
 session = new Session(
   {
     ...editor,
+    getSource: () => (sourceMode ? sourceArea.value : editor.getSource()),
     setSource(source) {
-      editor.setSource(source);
-      showFrontMatter();
+      if (sourceMode) {
+        if (sourceArea.value !== source) sourceArea.value = source;
+      } else {
+        editor.setSource(source);
+        showFrontMatter();
+      }
       void showName();
       if (!jumpedInitialHash && location.hash) {
         jumpedInitialHash = true;
@@ -127,7 +177,9 @@ session = new Session(
     setEnabled(enabled) {
       editor.setEnabled(enabled);
       frontText.disabled = !enabled;
+      sourceArea.disabled = !enabled;
     },
+    composing: () => (!sourceMode && editor.composing()),
   },
   {
     status: (text) => (statusLine.textContent = text),

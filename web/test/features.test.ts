@@ -2,7 +2,7 @@ import { TextSelection } from "@milkdown/kit/prose/state";
 import { describe, expect, it } from "vitest";
 import { createEditor } from "../src/editor";
 import { buildCleanHtml, standaloneHtml } from "../src/export";
-import { headingSlug, moveBlock } from "../src/extensions";
+import { headingSlug, moveBlock, duplicateBlock } from "../src/extensions";
 import { findMatches } from "../src/search";
 
 describe("headingSlug", () => {
@@ -104,6 +104,15 @@ describe("moveBlock", () => {
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, atBeta)));
     expect(moveBlock(view, -1)).toBe(true);
     expect(editor.getSource()).toBe("- beta\n- alpha\n- gamma\n");
+
+    // Duplicate a list item and a paragraph.
+    expect(duplicateBlock(view)).toBe(true);
+    expect(editor.getSource()).toBe("- beta\n- beta\n- alpha\n- gamma\n");
+
+    editor.setSource("Alpha\n\nOmega\n");
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, posOf("pha"))));
+    expect(duplicateBlock(view)).toBe(true);
+    expect(editor.getSource()).toBe("Alpha\n\nAlpha\n\nOmega\n");
 
     await editor.destroy();
     root.remove();

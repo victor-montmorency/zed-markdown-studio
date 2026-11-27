@@ -17,6 +17,7 @@
     <span id="notice" role="status"></span>
     <span id="counts"></span>
     <button id="find-toggle" type="button" aria-controls="find-bar" aria-expanded="false" title="Find and replace (Ctrl+F)">Find</button>
+    <button id="source-toggle" type="button" aria-pressed="false" title="Toggle raw Markdown source (Ctrl+Shift+M)">Source</button>
     <button id="width-toggle" type="button" aria-pressed="false" title="Toggle wide reading width">Wide</button>
     <button id="theme-toggle" type="button" title="Switch theme (Auto / Light / Dark)">Theme</button>
     <div id="export-picker">
@@ -28,6 +29,7 @@
         <button id="export-copy-md" type="button">Copy as Markdown</button>
       </div>
     </div>
+    <button id="shortcuts-toggle" type="button" title="Keyboard shortcuts (Ctrl+/)">?</button>
     <span id="status" role="status">Connecting…</span>
   </header>
   <div id="find-bar" role="search" aria-label="Find and replace" hidden>
@@ -54,6 +56,7 @@
         <textarea aria-label="Front matter" spellcheck="false" disabled></textarea>
       </details>
       <main id="editor"></main>
+      <textarea id="source-editor" aria-label="Markdown source" spellcheck="false" hidden></textarea>
     </div>
   </div>
   <script type="module" src="/src/main.ts"></script>

@@ -417,6 +417,22 @@ async function main() {
   await until("lightbox closes", () => js(`document.getElementById("lightbox")?.open === false`));
   passed("Alt+Up/Down reorder, width/theme toggles with live diagram repaint, and lightbox");
 
+  // Raw Markdown source mode (Ctrl+Shift+M) and keyboard shortcuts dialog (Ctrl+/).
+  await click(`document.getElementById("source-toggle")`);
+  await until("source mode opens", () => js(`!document.getElementById("source-editor").hidden && document.getElementById("editor").hidden`));
+  await js(`(() => { const s = document.getElementById("source-editor"); s.value = s.value.replace("Filler paragraph 5.", "Source edited 5."); s.dispatchEvent(new Event("input")); })()`);
+  await until("source edit synced", () => text.includes("Source edited 5."));
+  await click(`document.getElementById("source-toggle")`);
+  await until("wysiwyg shows source edit", () => js(`!document.getElementById("editor").hidden && !!${paragraph("Source edited 5.")}`));
+  change(original);
+  await until("source restore", () => js(`!!${paragraph("Filler paragraph 5.")}`));
+  await sleep(300);
+  await click(`document.getElementById("shortcuts-toggle")`);
+  await until("shortcuts dialog", () => js(`document.getElementById("shortcuts-dialog")?.open === true`));
+  await click(`document.querySelector("#shortcuts-dialog .shortcuts-close")`);
+  await until("shortcuts closes", () => js(`document.getElementById("shortcuts-dialog")?.open === false`));
+  passed("raw Markdown source mode and shortcuts dialog");
+
   await cursorAfter("Last ");
   await type("typed ");
   await until("the edit", () => text !== original);

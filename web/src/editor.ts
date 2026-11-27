@@ -23,6 +23,7 @@ import {
   configureTableDrag,
   configureUpload,
   enableTableDrag,
+  extendSlashMenu,
   imageView,
   previewUnlessEditing,
   quietBlockHandle,
@@ -189,6 +190,11 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
     features: {
       // Crepe's image block stores its zoom level in the alt text.
       [Crepe.Feature.ImageBlock]: false,
+    },
+    featureConfigs: {
+      [Crepe.Feature.BlockEdit]: {
+        buildMenu: (builder) => extendSlashMenu(builder),
+      },
     },
   });
   // The most common bullet, for lists written from scratch.
