@@ -93,9 +93,9 @@ export class Session {
     this.flush();
   }
 
-  disconnected(): void {
+  disconnected(status = "Disconnected from Zed. Reconnecting… If this persists, open the editor again from Zed."): void {
     this.held = [];
-    this.close("Disconnected from Zed. Reconnecting… If this persists, open the editor again from Zed.");
+    this.close(status);
   }
 
   private release(): void {

@@ -31,6 +31,6 @@
   });
   setTimeout(function () {
     var status = document.getElementById("status");
-    if (status && status.textContent === "Connecting…") report("the editor did not start within 15 seconds (" + navigator.userAgent + ")");
+    if (status && status.textContent === "Connecting…") report("the editor did not start within 15 seconds; last step: " + (window.startupStage || "loading scripts") + " (" + navigator.userAgent + ")");
   }, 15000);
 })();

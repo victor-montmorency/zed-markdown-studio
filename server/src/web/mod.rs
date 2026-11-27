@@ -75,6 +75,8 @@ impl WebServer {
             .route("/doc/{id}", get(page))
             .route("/s/{token}/{*path}", get(asset))
             .route("/s/{token}/file", get(file))
+            // Lets the page check its token before opening a WebSocket.
+            .route("/s/{token}/ping", get(|| async { StatusCode::NO_CONTENT }))
             .route(
                 "/s/{token}/log",
                 post(browser_log).layer(DefaultBodyLimit::max(8 * 1024)),

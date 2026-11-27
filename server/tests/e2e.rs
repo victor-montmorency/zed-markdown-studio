@@ -166,6 +166,8 @@ async fn browser_and_zed_stay_in_sync() {
     assert!(response.starts_with("HTTP/1.1 200"), "{script}");
     assert!(response.contains("content-type: text/javascript"));
     let forged = script.replace(token, "wrong");
+    let ping = get(port, &format!("/s/{token}/ping"), &host).await;
+    assert!(ping.starts_with("HTTP/1.1 204"), "{ping}");
     let missing = format!("{prefix}missing.js");
     assert!(get(port, &missing, &host).await.starts_with("HTTP/1.1 404"));
     for (path, host) in [

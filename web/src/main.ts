@@ -1,6 +1,6 @@
 import "@milkdown/crepe/theme/common/style.css";
 import "./theme.css";
-import { createEditor } from "./editor";
+import { createEditor, stage } from "./editor";
 import { connection } from "./server";
 import { coalesce, Session, type ServerMessage } from "./sync";
 
@@ -18,6 +18,7 @@ let session: Session | undefined;
 const frontMatter = element("front-matter") as HTMLDetailsElement;
 const frontText = frontMatter.querySelector("textarea")!;
 
+stage("modules loaded");
 const editor = await createEditor(element("editor"), () => session?.input(), {
   ...connection(docId, token),
   onError: (message) => (notice.textContent = message),
@@ -64,16 +65,49 @@ editor.view.dom.addEventListener("click", (event) => {
 });
 editor.view.dom.addEventListener("compositionend", () => session.input());
 
-function connect() {
+/**
+ * Connects once the server answers a plain request. Failed WebSocket attempts
+ * make Firefox delay every later one to the same address, other tabs' too, so
+ * they are avoided: an unreachable server is retried less and less often, and
+ * an expired link not at all.
+ */
+let delay = 1000;
+async function connect() {
+  stage("connecting");
+  let answer: number;
+  try {
+    answer = (await fetch(`/s/${token}/ping`, { cache: "no-store" })).status;
+  } catch {
+    answer = 0;
+  }
+  if (answer === 403) {
+    session!.disconnected("This editor link has expired. Open the editor again from Zed.");
+    return;
+  }
+  if (answer !== 204) {
+    setTimeout(connect, delay);
+    delay = Math.min(delay * 2, 30_000);
+    return;
+  }
+
   const query = new URLSearchParams({ doc: docId, token });
   socket = new WebSocket(`ws://${location.host}/ws?${query}`);
   let open = true;
   const receive = coalesce((message) => open && session!.receive(message));
+  // A connection that hangs is given up on.
+  const timeout = setTimeout(() => socket.close(), 10_000);
+  socket.onopen = () => {
+    clearTimeout(timeout);
+    delay = 1000;
+    stage("connected");
+  };
   socket.onmessage = (event) => receive(JSON.parse(event.data) as ServerMessage);
   socket.onclose = () => {
+    clearTimeout(timeout);
     open = false;
     session!.disconnected();
-    setTimeout(connect, 2000);
+    setTimeout(connect, delay);
+    delay = Math.min(delay * 2, 30_000);
   };
 }
-connect();
+void connect();

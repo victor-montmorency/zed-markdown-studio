@@ -158,6 +158,11 @@ export interface EditorOptions {
   onError?: (message: string) => void;
 }
 
+/** Where startup has got to, reported by `boot.js` if it stalls. */
+export function stage(name: string) {
+  (globalThis as { startupStage?: string }).startupStage = name;
+}
+
 export async function createEditor(root: HTMLElement, onInput: () => void, options: EditorOptions = {}) {
   let loading = false;
   const crepe = new Crepe({
@@ -186,7 +191,9 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
     .config((ctx) => configureLists(ctx))
     .config((ctx) => configureUpload(ctx, options))
     .use(imageView(options.resolveImage ?? ((src) => src)));
+  stage("creating the editor");
   await crepe.create();
+  stage("editor created");
 
   // Code blocks follow the system theme, like the rest of the page.
   const dark = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
