@@ -114,6 +114,7 @@ const browser = spawn(chrome, [
 ]);
 const problems = [];
 let cdp;
+let dragHook;
 
 async function connect() {
   const host = await new Promise((resolve) =>
@@ -130,6 +131,7 @@ async function connect() {
   ws.onmessage = (event) => {
     const m = JSON.parse(event.data);
     if (m.id) return waiting.get(m.id)(m);
+    if (m.method === "Input.dragIntercepted") dragHook?.(m.params.data);
     if (m.method === "Runtime.exceptionThrown") problems.push(m.params.exceptionDetails.exception?.description);
     if (m.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(m.params.type)) {
       problems.push(m.params.args.map((a) => a.value ?? a.description).join(" "));
@@ -243,6 +245,41 @@ async function main() {
   await until("the menu to close", () => js(`document.getElementById("document-menu").hidden`));
   assert.strictEqual(text, original, "none of this edits");
   passed("outline, word count and document menu");
+
+  // The block handle: a click leaves a cursor, a drag moves the block.
+  const paragraph = (start) => `[...document.querySelectorAll(".ProseMirror > p")].find((p) => p.textContent.startsWith(${JSON.stringify(start)}))`;
+  async function handleOf(start) {
+    const at = await js(`(() => { const p = ${paragraph(start)}; p.scrollIntoView({ block: "center" }); const r = p.getBoundingClientRect(); return { x: r.x + 20, y: r.y + r.height / 2 } })()`);
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+    await sleep(300);
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x + 4, y: at.y });
+    await until("the handle", () => js(`document.querySelector(".milkdown-block-handle")?.dataset.show === "true"`));
+    await sleep(300);
+    return js(`(() => { const items = document.querySelectorAll(".milkdown-block-handle .operation-item"); const r = items[items.length - 1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`);
+  }
+  let grip = await handleOf("Filler paragraph 3.");
+  for (const type of ["mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, ...grip, button: "left", clickCount: 1 });
+  await until("a plain cursor", () => js(`getSelection().isCollapsed && !document.querySelector(".ProseMirror-selectednode")`));
+  passed("clicking the block handle leaves no highlight");
+
+  grip = await handleOf("Filler paragraph 1.");
+  const target = await js(`(() => { const r = ${paragraph("Filler paragraph 4.")}.getBoundingClientRect(); return { x: r.x + 40, y: r.bottom - 3 } })()`);
+  await cdp("Input.setInterceptDrags", { enabled: true });
+  const intercepted = new Promise((resolve) => (dragHook = resolve));
+  await cdp("Input.dispatchMouseEvent", { type: "mousePressed", ...grip, button: "left", clickCount: 1 });
+  for (let i = 1; i <= 5; i++) await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: grip.x + i * 10, y: grip.y + i * 10, button: "left", buttons: 1 });
+  const data = await intercepted;
+  for (const type of ["dragEnter", "dragOver", "drop"]) await cdp("Input.dispatchDragEvent", { type, ...target, data });
+  await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", ...target, button: "left", clickCount: 1 });
+  await cdp("Input.setInterceptDrags", { enabled: false });
+  await until("the move", () => text.includes("Filler paragraph 0.\n\nFiller paragraph 2.\n\nFiller paragraph 3.\n\nFiller paragraph 4.\n\nFiller paragraph 1.\n\nFiller paragraph 5."));
+  await sleep(300);
+  assert.ok(await js(`getSelection().isCollapsed && !document.querySelector(".ProseMirror-selectednode")`), "highlight after the drop");
+  passed("dragging a block by its handle moves it");
+  // Zed puts it back, so the steps below start from the original.
+  change(original);
+  await until("the restore", async () => (await js(`${paragraph("Filler paragraph 0.")}.nextElementSibling.textContent`)) === "Filler paragraph 1.");
+  await sleep(500);
 
   await cursorAfter("Last ");
   await type("typed ");

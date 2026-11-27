@@ -4,6 +4,8 @@ import { editorViewOptionsCtx } from "@milkdown/kit/core";
 import type { Ctx } from "@milkdown/kit/ctx";
 import { uploadConfig } from "@milkdown/kit/plugin/upload";
 import { imageSchema } from "@milkdown/kit/preset/commonmark";
+import { NodeSelection, TextSelection } from "@milkdown/kit/prose/state";
+import type { EditorView } from "@milkdown/kit/prose/view";
 import { $view } from "@milkdown/kit/utils";
 import { splitListItem } from "prosemirror-schema-list";
 import type { EditorOptions } from "./editor";
@@ -96,3 +98,35 @@ export const imageView = (resolve: (src: string) => string) =>
       },
     };
   });
+
+/** Replaces a selected block with a text cursor at its end, if it has text. */
+function collapse(view: EditorView) {
+  const selection = view.state.selection;
+  if (!(selection instanceof NodeSelection)) return;
+  const end = selection.from + selection.node.nodeSize;
+  const cursor = TextSelection.findFrom(view.state.doc.resolve(end), -1, true);
+  if (cursor && cursor.from > selection.from) view.dispatch(view.state.tr.setSelection(cursor));
+}
+
+/**
+ * The block handle selects its block so that it can be dragged. Afterwards,
+ * after a click or a drop, the block should not stay highlighted.
+ */
+export function quietBlockHandle(root: HTMLElement, view: EditorView) {
+  const onHandle = (event: Event) => event.target instanceof Element && !!event.target.closest(".milkdown-block-handle");
+  let pressed = false;
+  root.addEventListener("mousedown", (event) => (pressed = onHandle(event)), true);
+  addEventListener("mouseup", () => {
+    if (!pressed) return;
+    pressed = false;
+    // After the handle's own handler has focused the editor.
+    requestAnimationFrame(() => requestAnimationFrame(() => collapse(view)));
+  });
+  root.addEventListener("dragstart", (event) => {
+    if (onHandle(event)) pressed = false;
+  }, true);
+  // `drop` selects the moved block; `dragend` also covers a cancelled drag.
+  const later = () => setTimeout(() => collapse(view), 80);
+  view.dom.addEventListener("drop", later);
+  root.addEventListener("dragend", (event) => onHandle(event) && later(), true);
+}

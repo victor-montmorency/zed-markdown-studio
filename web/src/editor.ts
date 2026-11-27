@@ -15,7 +15,14 @@ import { Plugin } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { ParserState } from "@milkdown/kit/transformer";
 import { $prose } from "@milkdown/kit/utils";
-import { configureCodeBlocks, configureLists, configureUpload, imageView, previewUnlessEditing } from "./extensions";
+import {
+  configureCodeBlocks,
+  configureLists,
+  configureUpload,
+  imageView,
+  previewUnlessEditing,
+  quietBlockHandle,
+} from "./extensions";
 import { commonSubsequence, isVisible, SourceDocument, visibleNodes, type Block, type Codec } from "./source";
 
 interface MdNode {
@@ -210,6 +217,7 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
 
   const codec = crepe.editor.action(createCodec);
   const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
+  quietBlockHandle(root, view);
   const document = new SourceDocument(codec);
   const keys = new WeakMap<Node, string>();
   const key = (node: Node) => {

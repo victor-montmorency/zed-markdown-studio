@@ -215,3 +215,12 @@ header button[aria-expanded="true"] {
     background: light-dark(#ffffff, #1a1a1a);
   }
 }
+
+/* The block being dragged is shown by the drag image, not highlighted. */
+#editor .ProseMirror[data-dragging="true"] ::selection {
+  background: transparent;
+}
+
+#editor .ProseMirror[data-dragging="true"] .ProseMirror-selectednode {
+  outline: none;
+}
