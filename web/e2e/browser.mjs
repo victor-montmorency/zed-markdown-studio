@@ -258,7 +258,13 @@ async function main() {
     return js(`(() => { const items = document.querySelectorAll(".milkdown-block-handle .operation-item"); const r = items[items.length - 1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`);
   }
   let grip = await handleOf("Filler paragraph 3.");
-  for (const type of ["mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, ...grip, button: "left", clickCount: 1 });
+  await cdp("Input.dispatchMouseEvent", { type: "mousePressed", ...grip, button: "left", clickCount: 1 });
+  await sleep(100);
+  // Text selected elsewhere in the editor is not drawn while the handle is held.
+  const drawn = await js(`(() => { const p = ${paragraph("Filler paragraph 3.")}; return getComputedStyle(p, "::selection").backgroundColor })()`);
+  assert.match(drawn, /rgba\(0, 0, 0, 0\)|transparent/, drawn);
+  await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", ...grip, button: "left", clickCount: 1 });
+  await until("the highlight to return", () => js(`!document.getElementById("editor").classList.contains("handle-held")`));
   await until("a plain cursor", () => js(`getSelection().isCollapsed && !document.querySelector(".ProseMirror-selectednode")`));
   passed("clicking the block handle leaves no highlight");
 

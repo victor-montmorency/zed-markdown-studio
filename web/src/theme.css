@@ -216,11 +216,13 @@ header button[aria-expanded="true"] {
   }
 }
 
-/* The block being dragged is shown by the drag image, not highlighted. */
-#editor .ProseMirror[data-dragging="true"] ::selection {
-  background: transparent;
+/* Nothing looks selected while a block is held by its handle or dragged. */
+#editor.handle-held *::selection {
+  background: transparent !important;
+  color: inherit !important;
 }
 
-#editor .ProseMirror[data-dragging="true"] .ProseMirror-selectednode {
-  outline: none;
+#editor.handle-held .ProseMirror-selectednode {
+  outline: none !important;
+  background: none !important;
 }

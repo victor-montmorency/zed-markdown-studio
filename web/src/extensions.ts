@@ -119,7 +119,13 @@ export function quietBlockHandle(root: HTMLElement, view: EditorView) {
   root.addEventListener(
     "mousedown",
     (event) => {
-      if (!onHandle(event)) return;
+      if (!onHandle(event)) {
+        // In case the end of an earlier drag went unreported.
+        root.classList.remove("handle-held");
+        return;
+      }
+      // No selection is shown while the handle is held or dragged.
+      root.classList.add("handle-held");
       // After the handle's own handler and the browser's default action, which
       // in Firefox takes focus away from the editor and leaves the block shown
       // as selected.
@@ -131,7 +137,14 @@ export function quietBlockHandle(root: HTMLElement, view: EditorView) {
     },
     true,
   );
-  const later = () => setTimeout(() => collapse(view), 80);
+  const release = () => {
+    collapse(view);
+    root.classList.remove("handle-held");
+  };
+  const later = () => setTimeout(release, 80);
   view.dom.addEventListener("drop", later);
-  root.addEventListener("dragend", (event) => onHandle(event) && later(), true);
+  root.addEventListener("dragend", later, true);
+  // A click without a drag ends with `mouseup`; a drag swallows it.
+  addEventListener("mouseup", () => root.classList.contains("handle-held") && later());
+  addEventListener("keydown", () => root.classList.remove("handle-held"), true);
 }
