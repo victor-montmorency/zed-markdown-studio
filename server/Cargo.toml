@@ -14,6 +14,7 @@ axum = { version = "0.8", features = ["ws"] }
 serde = { version = "1.0.229", features = ["derive"] }
 getrandom = "0.3"
 open = "5"
+rust-embed = { version = "8", features = ["debug-embed", "mime-guess"] }
 
 [dev-dependencies]
 futures-util = "0.3.34"

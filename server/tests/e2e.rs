@@ -134,12 +134,21 @@ async fn browser_and_zed_stay_in_sync() {
     // HTTP access control.
     let page = get(port, path, &host).await;
     assert!(page.starts_with("HTTP/1.1 200"), "{page}");
-    assert!(page.contains(&format!("app.js?token={token}")));
     assert!(page.to_lowercase().contains("content-security-policy"));
+    let prefix = format!("/s/{token}/assets/");
+    let start = page.find(&format!("src=\"{prefix}")).expect("script tag") + 5;
+    let script = &page[start..start + page[start..].find('"').unwrap()];
+    let response = get(port, script, &host).await;
+    assert!(response.starts_with("HTTP/1.1 200"), "{script}");
+    assert!(response.contains("content-type: text/javascript"));
+    let forged = script.replace(token, "wrong");
+    let missing = format!("{prefix}missing.js");
+    assert!(get(port, &missing, &host).await.starts_with("HTTP/1.1 404"));
     for (path, host) in [
         ("/doc/1", host.as_str()),
         ("/doc/1?token=wrong", host.as_str()),
-        ("/static/app.js", host.as_str()),
+        (forged.as_str(), host.as_str()),
+        (script, "evil.example"),
         (path, "evil.example"),
     ] {
         let response = get(port, path, host).await;

@@ -1,5 +1,0 @@
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
-header { display: flex; gap: 1rem; padding: 0.5rem 1rem; border-bottom: 1px solid #8884; }
-#notice { flex: 1; color: #c60; }
-textarea { flex: 1; border: 0; outline: 0; resize: none; padding: 1rem; font: 15px/1.5 ui-monospace, monospace; }

@@ -15,6 +15,7 @@ use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::Router;
+use rust_embed::RustEmbed;
 use serde::Deserialize;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::unbounded_channel;
@@ -23,9 +24,10 @@ use tower_lsp::Client;
 use crate::sync::{ClientMessage, DocId, Hub};
 use crate::zed;
 
-const PAGE: &str = include_str!("static/index.html");
-const SCRIPT: &str = include_str!("static/app.js");
-const STYLE: &str = include_str!("static/app.css");
+/// The built editor (`make web`), embedded so it works offline.
+#[derive(RustEmbed)]
+#[folder = "../web/dist"]
+struct Editor;
 
 #[derive(Clone)]
 struct App {
@@ -54,8 +56,7 @@ impl WebServer {
         let router = Router::new()
             .route("/", get(index))
             .route("/doc/{id}", get(page))
-            .route("/static/app.js", get(script))
-            .route("/static/app.css", get(style))
+            .route("/s/{token}/{*path}", get(asset))
             .route("/ws", get(websocket))
             .layer(middleware::from_fn_with_state(app.clone(), guard))
             .with_state(app);
@@ -100,6 +101,15 @@ struct Auth {
     token: String,
 }
 
+/// The token of a request: `/s/<token>/…` for assets, so that the relative
+/// URLs inside them stay authorized, and `?token=` elsewhere.
+fn token_of<'a>(path: &'a str, query: &'a Auth) -> &'a str {
+    match path.strip_prefix("/s/") {
+        Some(rest) => rest.split('/').next().unwrap_or_default(),
+        None => &query.token,
+    }
+}
+
 /// Compares in time independent of where the strings differ.
 fn same_token(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
@@ -120,11 +130,15 @@ async fn guard(
     next: Next,
 ) -> Response {
     let host = header_str(request.headers(), header::HOST).unwrap_or_default();
-    if !is_local_host(host, app.port) || !same_token(&auth.token, &app.token) {
+    let token = token_of(request.uri().path(), &auth);
+    if !is_local_host(host, app.port) || !same_token(token, &app.token) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let csp = format!(
-        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ws://{host}; \
+        // The editor styles elements from script. Images may be remote, as in
+        // other Markdown previews.
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+         img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' ws://{host}; \
          base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
     let mut response = next.run(request).await;
@@ -158,19 +172,23 @@ async fn page(State(app): State<App>, Path(id): Path<DocId>) -> Response {
     if app.hub.lock().unwrap().uri(id).is_none() {
         return (StatusCode::NOT_FOUND, "This document is not open in Zed.").into_response();
     }
+    let Some(file) = Editor::get("index.html") else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
     // The token is hex, so it needs no escaping.
-    Html(PAGE.replace("{{token}}", &app.token)).into_response()
+    let html = String::from_utf8_lossy(&file.data)
+        .replace("\"./assets/", &format!("\"/s/{}/assets/", app.token));
+    Html(html).into_response()
 }
 
-async fn script() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        SCRIPT,
-    )
-}
-
-async fn style() -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], STYLE)
+async fn asset(Path((_, path)): Path<(String, String)>) -> Response {
+    match Editor::get(&path) {
+        Some(file) => {
+            let mime = file.metadata.mimetype().to_owned();
+            ([(header::CONTENT_TYPE, mime)], file.data).into_response()
+        }
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 #[derive(Deserialize)]

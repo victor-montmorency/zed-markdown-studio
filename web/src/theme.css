@@ -1,0 +1,40 @@
+@import "@milkdown/crepe/theme/frame.css" (prefers-color-scheme: light);
+@import "@milkdown/crepe/theme/frame-dark.css" (prefers-color-scheme: dark);
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  background: light-dark(#ffffff, #1a1a1a);
+  color: light-dark(#222222, #dddddd);
+  font: 14px system-ui, sans-serif;
+}
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  gap: 1em;
+  padding: 0.5em 1em;
+  background: inherit;
+  border-bottom: 1px solid light-dark(#dddddd, #333333);
+}
+
+#notice {
+  flex: 1;
+  text-align: right;
+  color: light-dark(#a15c00, #e0a458);
+}
+
+#editor {
+  max-width: 920px;
+  margin: 0 auto;
+}
+
+#editor .milkdown .ProseMirror {
+  min-height: calc(100vh - 8em);
+  padding: 32px 72px;
+}

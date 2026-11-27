@@ -1,13 +1,21 @@
-.PHONY: server extension check fmt
+.PHONY: web server extension check fmt
 
-server:
+web: web/node_modules
+	cd web && npm run build
+
+web/node_modules: web/package-lock.json
+	cd web && npm ci --no-fund && touch node_modules
+
+# The server embeds the built editor.
+server: web
 	cargo build -p markdown-studio-lsp
 
 # Same target Zed uses when it compiles the extension.
 extension:
 	cd extension && cargo build --release --target wasm32-wasip2
 
-check:
+check: web
+	cd web && npm test
 	cargo fmt --all --check
 	cargo clippy --workspace -- -D warnings
 	cargo test --workspace
