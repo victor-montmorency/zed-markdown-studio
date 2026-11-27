@@ -110,21 +110,38 @@ function countWords(text: string): number {
   return words;
 }
 
-/** Words in the document (or the selection) and the reading time. */
+/** Words in the document (or the selection), reading time, and detailed stats tooltip. */
 export function counts(view: EditorView, element: HTMLElement) {
   let doc = view.state.doc;
-  let total = countWords(doc.textBetween(0, doc.content.size, " ", " "));
+  const measure = () => {
+    const text = doc.textBetween(0, doc.content.size, " ", " ");
+    const words = countWords(text);
+    const chars = doc.textBetween(0, doc.content.size, "\n", "\n").length;
+    let tasks = 0;
+    let done = 0;
+    doc.descendants((node) => {
+      if (node.type.name === "list_item" && typeof node.attrs.checked === "boolean") {
+        tasks++;
+        if (node.attrs.checked) done++;
+      }
+    });
+    return { words, chars, tasks, done };
+  };
+  let stats = measure();
   return () => {
     const { state } = view;
     if (state.doc !== doc) {
       doc = state.doc;
-      total = countWords(doc.textBetween(0, doc.content.size, " ", " "));
+      stats = measure();
     }
     const format = (n: number) => n.toLocaleString();
     const { from, to, empty } = state.selection;
-    const minutes = Math.max(1, Math.round(total / 220));
+    const minutes = Math.max(1, Math.round(stats.words / 220));
     element.textContent = empty
-      ? `${format(total)} words · ${minutes} min read`
-      : `${format(countWords(state.doc.textBetween(from, to, " ", " ")))} of ${format(total)} words`;
+      ? `${format(stats.words)} words · ${minutes} min read`
+      : `${format(countWords(state.doc.textBetween(from, to, " ", " ")))} of ${format(stats.words)} words`;
+    const parts = [`${format(stats.words)} words`, `${format(stats.chars)} characters`];
+    if (stats.tasks > 0) parts.push(`${stats.done}/${stats.tasks} tasks done`);
+    element.title = parts.join(" · ");
   };
 }

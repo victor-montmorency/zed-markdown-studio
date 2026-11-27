@@ -86,6 +86,16 @@ server.stdout.on("data", (data) => {
     if (m.params?.message?.startsWith("Editor: ")) url = m.params.message.slice(8);
     if (m.method === "window/showDocument") {
       shown.push(m.params);
+      // When the browser asks Zed to open another workspace file, open it in the simulated Zed.
+      if (!m.params.selection && m.params.uri !== URI) {
+        const filePath = new URL(m.params.uri).pathname;
+        if (existsSync(filePath)) {
+          send({
+            method: "textDocument/didOpen",
+            params: { textDocument: { uri: m.params.uri, languageId: "markdown", version: 0, text: readFileSync(filePath, "utf8") } },
+          });
+        }
+      }
       send({ id: m.id, result: { success: true } });
     }
     if (m.method === "workspace/applyEdit") {
@@ -380,8 +390,18 @@ async function main() {
   writeFileSync(join(workspace, "extra.md"), "# Extra workspace note\n");
   await click(`document.getElementById("document-name")`);
   await until("workspace file listed", () => js(`[...document.querySelectorAll("#document-menu button.workspace-file")].some((b) => b.textContent.includes("extra.md"))`));
+  // Also verify POST /s/<token>/open opens extra.md in Zed and returns its doc id.
+  const openedId = await js(`(async () => {
+    const token = new URLSearchParams(location.search).get("token");
+    const docId = Number(location.pathname.split("/").pop());
+    const r = await fetch("/s/" + token + "/open", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doc: docId, path: "extra.md", from_root: true }) });
+    return r.ok ? (await r.json()).id : null;
+  })()`);
+  assert.ok(openedId && openedId !== "0", "POST /open should return a doc id for extra.md");
   await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await until("switcher closes", () => js(`document.getElementById("document-menu").hidden`));
+  // Clear `shown` so the later Alt+click test checks only the reveal call.
+  shown.length = 0;
   await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "s", code: "KeyS", modifiers: 2, windowsVirtualKeyCode: 83 });
   await until("Ctrl+S notice", async () => (await js(`document.getElementById("notice").textContent`)).includes("Synced to Zed"));
   await click(`document.getElementById("export-toggle")`);

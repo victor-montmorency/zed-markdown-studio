@@ -53,10 +53,10 @@ editor.setEnabled(false);
 
 const showOutline = outline(editor.view, element("outline"), element("outline-toggle") as HTMLButtonElement);
 const showCounts = counts(editor.view, element("counts"));
-const updateFind = findBar(editor.view, element("find-bar"), element("find-toggle") as HTMLButtonElement);
+const search = findBar(editor.view, element("find-bar"), element("find-toggle") as HTMLButtonElement);
 let pending = 0;
 editor.onUpdate(() => {
-  updateFind();
+  search.update();
   // Recounting a long document on every keystroke would slow typing.
   clearTimeout(pending);
   pending = window.setTimeout(() => {
@@ -87,6 +87,7 @@ function setSourceMode(next: boolean) {
   sourceMode = next;
   sourceButton.setAttribute("aria-pressed", String(next));
   if (next) {
+    search.close();
     sourceArea.value = editor.getSource();
     editorRoot.hidden = true;
     frontMatter.hidden = true;

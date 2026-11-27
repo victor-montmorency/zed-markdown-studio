@@ -511,10 +511,12 @@ export function blockDeleteButton(root: HTMLElement, view: EditorView) {
 
   function showFor(pos: number, rect: DOMRect) {
     activePos = pos;
-    const base = (button.offsetParent as HTMLElement | null)?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    const offsetParent = button.offsetParent as HTMLElement | null;
+    const base = offsetParent?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth };
     const size = button.offsetHeight || 32;
     const top = rect.height <= size + 16 ? rect.top - base.top + (rect.height - size) / 2 : rect.top - base.top;
-    button.style.left = `${Math.round(rect.right - base.left + 8)}px`;
+    const left = Math.min(rect.right - base.left + 8, base.width - size - 4);
+    button.style.left = `${Math.round(left)}px`;
     button.style.top = `${Math.round(top)}px`;
     button.dataset.show = "true";
   }

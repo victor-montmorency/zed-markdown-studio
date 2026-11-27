@@ -70,7 +70,7 @@ header {
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: 1em;
+  gap: 0.5em;
   height: 2.5rem;
   box-sizing: border-box;
   padding: 0 0.75em;
@@ -293,7 +293,11 @@ header button[aria-pressed="true"] {
 }
 
 #document-name {
+  max-width: 18rem;
+  overflow: hidden;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #switcher,
@@ -455,7 +459,9 @@ header button[aria-pressed="true"] {
 }
 
 @media (max-width: 700px) {
-  #counts {
+  #counts,
+  #width-toggle,
+  #shortcuts-toggle {
     display: none;
   }
 

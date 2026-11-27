@@ -257,9 +257,12 @@ export function findBar(view: EditorView, bar: HTMLElement, toggleButton: HTMLBu
   document.addEventListener("keydown", (event) => {
     const mod = event.ctrlKey || event.metaKey;
     if (mod && !event.altKey && event.key.toLowerCase() === "f") {
+      // Let the browser handle native find when the WYSIWYG view is hidden (e.g. Source mode).
+      if (!view.dom.offsetParent) return;
       event.preventDefault();
       open(false);
     } else if (mod && !event.altKey && event.key.toLowerCase() === "h") {
+      if (!view.dom.offsetParent) return;
       event.preventDefault();
       open(true);
     } else if (event.key === "F3" && !bar.hidden) {
@@ -271,7 +274,10 @@ export function findBar(view: EditorView, bar: HTMLElement, toggleButton: HTMLBu
     }
   });
 
-  return () => {
-    if (!bar.hidden) updateUI();
+  return {
+    update: () => {
+      if (!bar.hidden) updateUI();
+    },
+    close,
   };
 }
