@@ -5,6 +5,8 @@ const STRIP_SELECTORS = [
   ".milkdown-table-block .drag-preview",
   ".milkdown-block-handle",
   ".block-delete-button",
+  ".cell-drag-handle",
+  ".table-cross-indicator",
   ".prosemirror-virtual-cursor",
   ".ProseMirror-trailingBreak",
   ".ProseMirror-gapcursor",

@@ -4,6 +4,7 @@ import { createEditor } from "../src/editor";
 import { buildCleanHtml, standaloneHtml } from "../src/export";
 import { headingSlug, moveBlock, duplicateBlock } from "../src/extensions";
 import { findMatches } from "../src/search";
+import { moveColAcrossTables, moveRowAcrossTables, transferCell } from "../src/table-dnd";
 
 describe("headingSlug", () => {
   it("matches GitHub heading anchors", () => {
@@ -113,6 +114,59 @@ describe("moveBlock", () => {
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, posOf("pha"))));
     expect(duplicateBlock(view)).toBe(true);
     expect(editor.getSource()).toBe("Alpha\n\nAlpha\n\nOmega\n");
+
+    await editor.destroy();
+    root.remove();
+  });
+});
+
+describe("cross-table drag helpers", () => {
+  const tablePositions = (doc: { forEach: (fn: (n: { type: { name: string } }, pos: number) => void) => void }) => {
+    const positions: number[] = [];
+    doc.forEach((node, pos) => {
+      if (node.type.name === "table") positions.push(pos);
+    });
+    return positions;
+  };
+
+  it("moves rows and columns across tables (including mismatched sizes) and transfers/swaps cells", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const editor = await createEditor(root, () => {});
+    const { view } = editor;
+
+    // 1. Move row from Table A (2 cols) into Table B (3 cols) -> pads missing column cleanly.
+    editor.setSource(
+      "| A1 | A2 |\n| -- | -- |\n| r1 | r2 |\n| r3 | r4 |\n\n| B1 | B2 | B3 |\n| -- | -- | -- |\n| x1 | x2 | x3 |\n",
+    );
+    let [tA, tB] = tablePositions(view.state.doc);
+    expect(moveRowAcrossTables(view, tA!, 1, tB!, 2)).toBe(true);
+    let md = editor.getSource();
+    expect(md).not.toMatch(/\| r1\s+\| r2\s+\|\n\| r3/);
+    expect(md).toMatch(/\| x1\s+\| x2\s+\| x3\s+\|\n\| r1\s+\| r2\s+\|\s+\|/);
+
+    // 2. Move column from Table A (2 cols, 2 rows) into Table B (3 cols, 3 rows).
+    [tA, tB] = tablePositions(view.state.doc);
+    expect(moveColAcrossTables(view, tA!, 1, tB!, 1)).toBe(true);
+    md = editor.getSource();
+    expect(md).toMatch(/\| B1\s+\| A2\s+\| B2\s+\| B3\s+\|/);
+    expect(md).toMatch(/\| x1\s+\| r4\s+\| x2\s+\| x3\s+\|/);
+
+    // 3. Swap two non-empty cells across tables, then move a cell into an empty cell.
+    editor.setSource(
+      "| H1 | H2 |\n| -- | -- |\n| alpha |  |\n\n| K1 | K2 |\n| -- | -- |\n| beta |  |\n",
+    );
+    [tA, tB] = tablePositions(view.state.doc);
+    // Swap alpha <-> beta across tables.
+    expect(transferCell(view, tA!, 1, 0, tB!, 1, 0)).toBe(true);
+    md = editor.getSource();
+    expect(md).toMatch(/\| beta\s+\|\s+\|[\s\S]*\| alpha\s+\|\s+\|/);
+
+    // Move beta into Table B's empty cell (row 1, col 1).
+    [tA, tB] = tablePositions(view.state.doc);
+    expect(transferCell(view, tA!, 1, 0, tB!, 1, 1)).toBe(true);
+    md = editor.getSource();
+    expect(md).toMatch(/\| alpha\s+\| beta\s+\|/);
 
     await editor.destroy();
     root.remove();

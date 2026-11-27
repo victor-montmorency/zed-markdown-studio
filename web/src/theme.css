@@ -518,6 +518,54 @@ header button[aria-pressed="true"] {
   outline: none;
 }
 
+/* Single-cell drag grip and cross-table drop feedback. */
+#editor .milkdown-table-block .drag-preview {
+  pointer-events: none;
+}
+
+#editor .cell-drag-handle {
+  position: absolute;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: light-dark(#ffffffdd, #262626dd);
+  color: light-dark(#777777, #999999);
+  cursor: grab;
+  transition: opacity 0.12s, background-color 0.12s, color 0.12s;
+}
+
+#editor .cell-drag-handle[data-show="false"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#editor .cell-drag-handle:hover {
+  background: light-dark(#e5e7eb, #3b3b3b);
+  color: light-dark(#111111, #f3f4f6);
+}
+
+#editor .table-cross-indicator {
+  position: absolute;
+  z-index: 90;
+  box-sizing: border-box;
+  pointer-events: none;
+  border-radius: 2px;
+  background: light-dark(#2563eb, #60a5fa);
+}
+
+#editor .table-cross-indicator[data-axis="cell"] {
+  border: 2px solid light-dark(#2563eb, #60a5fa);
+  background: light-dark(#dbeafe55, #1d4ed833);
+}
+
+#editor .table-cross-indicator[data-show="false"] {
+  display: none;
+}
+
 /* Find & Replace bar. */
 #find-bar {
   position: fixed;
@@ -667,6 +715,8 @@ header button[aria-pressed="true"] {
   #find-bar,
   .milkdown-block-handle,
   .block-delete-button,
+  .cell-drag-handle,
+  .table-cross-indicator,
   .milkdown-table-block .handle,
   .milkdown-table-block .drag-preview,
   .milkdown-slash-menu,

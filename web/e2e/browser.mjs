@@ -336,8 +336,52 @@ async function main() {
   await dragTable("Column A", "col-drag-handle", "Column B");
   await until("the column move", () => /\| Column B \| Column A \|\n\| -+ \| -+ \|\n\| 4\s+\| 3\s+\|\n\| 2\s+\| 1\s+\|/.test(text));
   passed("dragging table rows and columns reorders them");
+
+  // Cross-table dragging: move a row, a column, and a cell across two different tables.
+  change(
+    original.replace(
+      "| Column A | Column B |\n| -------- | -------- |\n| 1        | 2        |",
+      "| A1 | A2 |\n| -- | -- |\n| r1 | r2 |\n| r3 | r4 |\n\n| B1 | B2 |\n| -- | -- |\n| b1 | b2 |",
+    ),
+  );
+  await until("two tables", () => js(`document.querySelectorAll(".milkdown-table-block").length === 2`));
+  await js(`document.querySelector(".milkdown-table-block").scrollIntoView({ block: "center" })`);
+  await sleep(250);
+  // Drag row "r1" from Table 0 onto Table 1's row "b1".
+  await dragTable("r1", "row-drag-handle", "b1");
+  await until("cross-table row move", () => /\| B1\s+\| B2\s+\|\n\| :?-+:?\s*\| :?-+:?\s*\|\n(?:[\s\S]*)\| r1\s+\| r2\s+\|/.test(text) && !/\| r1\s+\| r2\s+\|\n\| r3/.test(text));
+  // Drag column "A2" from Table 0 onto Table 1's header "B2".
+  await dragTable("A2", "col-drag-handle", "B2");
+  await until("cross-table col move", () => /\| B1\s+\| (?:B2\s+\| A2|A2\s+\| B2)\s+\|/.test(text));
+  // Drag single cell "r3" from Table 0 onto Table 1's cell "b1" (swap).
+  {
+    const srcCell = await js(`(() => { const r = [...document.querySelectorAll("tbody.content-dom td")].find((c) => c.textContent === "r3").getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`);
+    const dstCell = await js(`(() => { const r = [...document.querySelectorAll("tbody.content-dom td")].find((c) => c.textContent === "b1").getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`);
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...srcCell });
+    await sleep(150);
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: srcCell.x + 2, y: srcCell.y });
+    await until("cell handle", () => js(`document.querySelector(".cell-drag-handle")?.dataset.show === "true"`));
+    const gripCell = await js(`(() => { const r = document.querySelector(".cell-drag-handle").getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`);
+    await cdp("Input.setInterceptDrags", { enabled: true });
+    const started = new Promise((resolve) => (dragHook = resolve));
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...gripCell });
+    await cdp("Input.dispatchMouseEvent", { type: "mousePressed", ...gripCell, button: "left", clickCount: 1 });
+    for (let i = 1; i <= 5; i++) await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: gripCell.x + i * 6, y: gripCell.y + i * 6, button: "left", buttons: 1 });
+    const dragData = await started;
+    assert.ok(dragData.items.length > 0, "cell drag data for Firefox");
+    for (const type of ["dragEnter", "dragOver", "dragOver", "drop"]) {
+      await cdp("Input.dispatchDragEvent", { type, ...dstCell, data: dragData });
+      await sleep(50);
+    }
+    await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", ...dstCell, button: "left", clickCount: 1 });
+    await js(`document.querySelector(".cell-drag-handle").dispatchEvent(new DragEvent("dragend", { bubbles: true }))`);
+    await cdp("Input.setInterceptDrags", { enabled: false });
+  }
+  await until("cross-table cell swap", () => /\| A1\s+\|\n\| :?-+:?\s*\|\n\| b1\s+\|/.test(text) && /\| r3\s+\|/.test(text));
+  passed("dragging rows, columns and cells across different tables works");
+
   change(original);
-  await until("the table restore", async () => (await js(`document.querySelectorAll(".milkdown-table-block tbody.content-dom tr").length`)) === 2);
+  await until("the table restore", async () => (await js(`document.querySelectorAll(".milkdown-table-block").length === 1 && document.querySelectorAll(".milkdown-table-block tbody.content-dom tr").length === 2`)));
   await sleep(500);
 
   // Right-side block delete button: appears on the right and deletes the block.

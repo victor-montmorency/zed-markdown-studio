@@ -22,7 +22,6 @@ import {
   configureLists,
   configureTableDrag,
   configureUpload,
-  enableTableDrag,
   extendSlashMenu,
   imageView,
   previewUnlessEditing,
@@ -33,6 +32,7 @@ import {
 import { isDarkTheme } from "./mermaid";
 import { searchPlugin } from "./search";
 import { commonSubsequence, isVisible, SourceDocument, visibleNodes, type Block, type Codec } from "./source";
+import { enableTableDrag } from "./table-dnd";
 
 interface MdNode {
   type: string;
@@ -245,7 +245,7 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
   const codec = crepe.editor.action(createCodec);
   const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
   quietBlockHandle(root, view);
-  enableTableDrag(root);
+  enableTableDrag(root, view);
   blockDeleteButton(root, view);
   workingLinks(root, view, options.openLink ?? (() => {}));
   const document = new SourceDocument(codec);

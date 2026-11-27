@@ -18,6 +18,7 @@ import { $prose, $view } from "@milkdown/kit/utils";
 import { splitListItem } from "prosemirror-schema-list";
 import type { EditorOptions } from "./editor";
 import { renderMermaid } from "./mermaid";
+import { TABLE_DRAG_TYPE } from "./table-dnd";
 
 /** Adds Mermaid diagrams to the code block previews and tracks them for live theme repaints. */
 export function configureCodeBlocks(ctx: Ctx) {
@@ -272,8 +273,6 @@ export function quietBlockHandle(root: HTMLElement, view: EditorView) {
   addEventListener("keydown", () => root.classList.remove("handle-held"), true);
 }
 
-const TABLE_DRAG_TYPE = "application/x-milkdown-table";
-
 class DraggableTableNodeView extends TableNodeView {
   override update(node: Node) {
     // Keep the view mounted across selection-only updates so a drag or popover
@@ -316,33 +315,6 @@ export function configureTableDrag(ctx: Ctx) {
       drop: (_view, event) => !!event.dataTransfer?.types.includes(TABLE_DRAG_TYPE),
     },
   }));
-}
-
-/**
- * Supplies drag data for table row and column drags. Firefox cancels a drag
- * whose `dragstart` sets no data on `dataTransfer`; Crepe's own handler sets
- * none and stops propagation, so this runs in capture phase.
- */
-export function enableTableDrag(root: HTMLElement) {
-  root.addEventListener(
-    "dragstart",
-    (event) => {
-      const handle =
-        event.target instanceof Element ? event.target.closest(".milkdown-table-block .cell-handle") : null;
-      if (!handle || !event.dataTransfer) return;
-      event.dataTransfer.setData(TABLE_DRAG_TYPE, handle.getAttribute("data-role") ?? "");
-    },
-    true,
-  );
-  // Prevent the browser's default drop handling while letting the table's
-  // window drop listener reorder the row or column.
-  addEventListener(
-    "drop",
-    (event) => {
-      if (event.dataTransfer?.types.includes(TABLE_DRAG_TYPE)) event.preventDefault();
-    },
-    true,
-  );
 }
 
 const CALLOUT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?=\s|$)/i;
