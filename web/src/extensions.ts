@@ -109,23 +109,28 @@ function collapse(view: EditorView) {
 }
 
 /**
- * The block handle selects its block so that it can be dragged. Afterwards,
- * after a click or a drop, the block should not stay highlighted.
+ * The block handle selects its block when pressed, to know what to drag; it
+ * keeps its own copy of that selection for the drag. The visible selection is
+ * replaced by a cursor straight away, and again after a drop, which selects the
+ * moved block.
  */
 export function quietBlockHandle(root: HTMLElement, view: EditorView) {
   const onHandle = (event: Event) => event.target instanceof Element && !!event.target.closest(".milkdown-block-handle");
-  let pressed = false;
-  root.addEventListener("mousedown", (event) => (pressed = onHandle(event)), true);
-  addEventListener("mouseup", () => {
-    if (!pressed) return;
-    pressed = false;
-    // After the handle's own handler has focused the editor.
-    requestAnimationFrame(() => requestAnimationFrame(() => collapse(view)));
-  });
-  root.addEventListener("dragstart", (event) => {
-    if (onHandle(event)) pressed = false;
-  }, true);
-  // `drop` selects the moved block; `dragend` also covers a cancelled drag.
+  root.addEventListener(
+    "mousedown",
+    (event) => {
+      if (!onHandle(event)) return;
+      // After the handle's own handler and the browser's default action, which
+      // in Firefox takes focus away from the editor and leaves the block shown
+      // as selected.
+      setTimeout(() => {
+        view.focus();
+        collapse(view);
+        if (!view.hasFocus()) getSelection()?.removeAllRanges();
+      });
+    },
+    true,
+  );
   const later = () => setTimeout(() => collapse(view), 80);
   view.dom.addEventListener("drop", later);
   root.addEventListener("dragend", (event) => onHandle(event) && later(), true);
