@@ -23,6 +23,7 @@ use rust_embed::RustEmbed;
 use serde::Deserialize;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::unbounded_channel;
+use tower_lsp::lsp_types::MessageType;
 use tower_lsp::Client;
 
 use crate::config::Config;
@@ -74,6 +75,10 @@ impl WebServer {
             .route("/doc/{id}", get(page))
             .route("/s/{token}/{*path}", get(asset))
             .route("/s/{token}/file", get(file))
+            .route(
+                "/s/{token}/log",
+                post(browser_log).layer(DefaultBodyLimit::max(8 * 1024)),
+            )
             .route(
                 "/s/{token}/upload",
                 post(upload).layer(DefaultBodyLimit::max(images::MAX_UPLOAD)),
@@ -248,8 +253,7 @@ async fn page(State(app): State<App>, Path(id): Path<DocId>) -> Response {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     // The token is hex, so it needs no escaping.
-    let html = String::from_utf8_lossy(&file.data)
-        .replace("\"./assets/", &format!("\"/s/{}/assets/", app.token));
+    let html = String::from_utf8_lossy(&file.data).replace("\"./", &format!("\"/s/{}/", app.token));
     Html(html).into_response()
 }
 
@@ -303,6 +307,26 @@ async fn file(State(app): State<App>, Query(query): Query<FileQuery>) -> Respons
             .into_response(),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// An error from the editor page, for Zed's log and a file next to the token.
+async fn browser_log(State(app): State<App>, headers: HeaderMap, body: String) -> Response {
+    if !own_origin(&headers, app.port) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let message = format!("Browser error: {body}");
+    if let Some(dir) = cache_dir() {
+        let line = format!("{message}\n\n");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("browser.log"));
+        if let Ok(mut file) = file {
+            io::Write::write_all(&mut file, line.as_bytes()).ok();
+        }
+    }
+    app.client.log_message(MessageType::ERROR, message).await;
+    StatusCode::NO_CONTENT.into_response()
 }
 
 #[derive(Deserialize)]
