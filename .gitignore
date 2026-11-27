@@ -1,0 +1,7 @@
+/target/
+/extension/target/
+/extension/extension.wasm
+/web/node_modules/
+/web/dist/
+/skills/
+.DS_Store

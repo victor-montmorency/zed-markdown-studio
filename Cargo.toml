@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["server"]
+# The Zed extension is compiled by Zed on its own for wasm32-wasip2.
+exclude = ["extension"]
+
+[workspace.package]
+edition = "2021"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/victor-montmorency/markdown-studio"

@@ -1,0 +1,11 @@
+id = "markdown-studio-lsp"
+name = "Markdown Studio"
+version = "0.1.0"
+schema_version = 1
+authors = ["victor-montmorency"]
+description = "WYSIWYG Markdown editing in a live browser window, synced with your Zed buffer."
+repository = "https://github.com/victor-montmorency/markdown-studio"
+
+[language_servers.markdown-studio-lsp]
+name = "Markdown Studio"
+languages = ["Markdown"]
