@@ -13,7 +13,6 @@ use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 
-const URI: &str = "file:///tmp/e2e.md";
 const WAIT: Duration = Duration::from_secs(10);
 
 struct Zed {
@@ -75,9 +74,9 @@ impl Zed {
         .expect("no matching LSP message")
     }
 
-    async fn change(&mut self, text: &str, version: i32) {
+    async fn change(&mut self, uri: &str, text: &str, version: i32) {
         self.send(json!({"method": "textDocument/didChange", "params": {
-            "textDocument": {"uri": URI, "version": version},
+            "textDocument": {"uri": uri, "version": version},
             "contentChanges": [{"text": text}]
         }}))
         .await;
@@ -86,16 +85,36 @@ impl Zed {
 
 /// A raw HTTP GET, so the `Host` header can be forged.
 async fn get(port: u16, path: &str, host: &str) -> String {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
-    stream.write_all(request.as_bytes()).await.unwrap();
-    let mut response = String::new();
-    stream.read_to_string(&mut response).await.unwrap();
-    response
+    exchange(port, request.as_bytes()).await
+}
+
+async fn post(port: u16, path: &str, origin: &str, body: &[u8]) -> String {
+    let mut request = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {origin}\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    request.extend_from_slice(body);
+    exchange(port, &request).await
+}
+
+async fn exchange(port: u16, request: &[u8]) -> String {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(request).await.unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    String::from_utf8_lossy(&response).into_owned()
 }
 
 #[tokio::test]
 async fn browser_and_zed_stay_in_sync() {
+    // A real directory, for the image routes.
+    let dir = std::env::temp_dir().join(format!("mds-e2e-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let uri = tower_lsp::lsp_types::Url::from_file_path(dir.join("e2e.md")).unwrap();
+    let uri = uri.as_str();
     let mut zed = Zed::spawn();
     zed.send(json!({"id": 1, "method": "initialize", "params": {
         "capabilities": {},
@@ -107,13 +126,13 @@ async fn browser_and_zed_stay_in_sync() {
         .await;
     zed.send(
         json!({"method": "textDocument/didOpen", "params": {"textDocument": {
-            "uri": URI, "languageId": "markdown", "version": 0, "text": "# Hi 😀\n"
+            "uri": uri, "languageId": "markdown", "version": 0, "text": "# Hi 😀\n"
         }}}),
     )
     .await;
     zed.send(
         json!({"id": 2, "method": "workspace/executeCommand", "params": {
-            "command": "markdownStudio.openEditor", "arguments": [URI]
+            "command": "markdownStudio.openEditor", "arguments": [uri]
         }}),
     )
     .await;
@@ -182,7 +201,7 @@ async fn browser_and_zed_stay_in_sync() {
     );
 
     // Zed -> browser.
-    zed.change("# Hi 😀!\n", 1).await;
+    zed.change(uri, "# Hi 😀!\n", 1).await;
     assert_eq!(browser_receives!()["text"], "# Hi 😀!\n");
 
     // Browser -> Zed.
@@ -197,7 +216,7 @@ async fn browser_and_zed_stay_in_sync() {
         json!([{"range": {"start": {"line": 0, "character": 7},
                           "end": {"line": 0, "character": 8}}, "newText": "?"}])
     );
-    zed.change("# Hi 😀?\n", 2).await;
+    zed.change(uri, "# Hi 😀?\n", 2).await;
     zed.send(json!({"id": apply["id"], "result": {"applied": true}}))
         .await;
     assert_eq!(
@@ -216,8 +235,49 @@ async fn browser_and_zed_stay_in_sync() {
     assert_eq!(reply["type"], "resync");
     assert_eq!(reply["applied"], false);
 
+    // Cursor follow, both ways.
+    zed.send(
+        json!({"id": 3, "method": "textDocument/documentHighlight", "params": {
+            "textDocument": {"uri": uri}, "position": {"line": 0, "character": 2}
+        }}),
+    )
+    .await;
+    assert_eq!(browser_receives!(), json!({"type": "cursor", "offset": 2}));
+    let reveal = json!({"type": "reveal", "offset": 2});
+    ws.send(Message::text(reveal.to_string())).await.unwrap();
+    let shown = zed.expect(|m| m["method"] == "window/showDocument").await;
+    assert_eq!(
+        shown["params"]["selection"]["start"],
+        json!({"line": 0, "character": 2})
+    );
+    zed.send(json!({"id": shown["id"], "result": {"success": true}}))
+        .await;
+
+    // Uploads need our origin and image data; the image can then be shown.
+    let png = b"\x89PNG\r\n\x1a\n";
+    let upload = format!(
+        "/s/{token}/upload?doc=1&name=e2e-{}.png",
+        std::process::id()
+    );
+    let refused = post(port, &upload, "http://evil.example", png).await;
+    assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
+    let origin = format!("http://{host}");
+    let refused = post(port, &upload, &origin, b"<svg/>").await;
+    assert!(refused.starts_with("HTTP/1.1 415"), "{refused}");
+    let saved = post(port, &upload, &origin, png).await;
+    assert!(saved.starts_with("HTTP/1.1 200"), "{saved}");
+    let body: Value = serde_json::from_str(saved.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    let path = body["path"].as_str().unwrap();
+    assert!(dir.join(path).is_file());
+    let shown = get(port, &format!("/s/{token}/file?doc=1&path={path}"), &host).await;
+    assert!(shown.contains("content-type: image/png"), "{shown}");
+    assert!(shown.contains("sandbox"));
+    let outside = format!("/s/{token}/file?doc=1&path=../../etc/hostname");
+    assert!(get(port, &outside, &host).await.starts_with("HTTP/1.1 404"));
+    std::fs::remove_dir_all(&dir).ok();
+
     zed.send(json!({"method": "textDocument/didClose",
-        "params": {"textDocument": {"uri": URI}}}))
+        "params": {"textDocument": {"uri": uri}}}))
         .await;
     assert_eq!(browser_receives!(), json!({"type": "closed"}));
 }

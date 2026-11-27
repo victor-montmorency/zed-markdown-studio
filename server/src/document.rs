@@ -36,6 +36,24 @@ pub fn position(text: &str, byte: usize) -> Position {
     )
 }
 
+/// The UTF-16 offset of an LSP position, clamped to the text.
+pub fn utf16_offset(text: &str, position: Position) -> usize {
+    let mut offset = 0;
+    for (number, line) in text.split('\n').enumerate() {
+        let length = line.encode_utf16().count();
+        if number == position.line as usize {
+            return offset + length.min(position.character as usize);
+        }
+        offset += length + 1;
+    }
+    offset - 1
+}
+
+/// The LSP position of a UTF-16 offset, if it is a valid one.
+pub fn position_of_utf16(text: &str, utf16: usize) -> Option<Position> {
+    byte_offset(text, utf16).map(|byte| position(text, byte))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,6 +72,15 @@ mod tests {
         assert_eq!(byte_offset(text, 3), Some(6));
         assert_eq!(byte_offset(text, 4), Some(7));
         assert_eq!(byte_offset(text, 5), None);
+    }
+
+    #[test]
+    fn converts_positions_to_utf16_offsets() {
+        let text = "a😀\nbc";
+        assert_eq!(utf16_offset(text, Position::new(0, 3)), 3);
+        assert_eq!(utf16_offset(text, Position::new(1, 1)), 5);
+        assert_eq!(utf16_offset(text, Position::new(0, 99)), 3, "end of line");
+        assert_eq!(utf16_offset(text, Position::new(9, 0)), 6, "end of text");
     }
 
     #[test]

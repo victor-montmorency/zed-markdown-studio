@@ -1,0 +1,333 @@
+// End to end in a real browser: the built server, a simulated Zed on stdio and
+// a headless Chromium-based browser driven over its debugging protocol.
+// Run with `make browser-test`; set CHROME to choose the browser.
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import assert from "node:assert";
+
+const repo = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const shots = join(repo, "target/browser-test");
+mkdirSync(shots, { recursive: true });
+const chrome =
+  process.env.CHROME ??
+  ["chromium", "chromium-browser", "google-chrome", "brave-browser"].find((c) => spawnSync("which", [c]).status === 0);
+if (!chrome) throw new Error("no Chromium-based browser found; set CHROME");
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, check, ms = 8000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await check()) return;
+  throw new Error("timed out waiting for " + what);
+}
+
+const workspace = mkdtempSync(join(tmpdir(), "mds-browser-"));
+const profile = mkdtempSync(join(tmpdir(), "mds-profile-"));
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGP8z8Dwn4EImBhIAACWNgIGTVDJ3gAAAABJRU5ErkJggg==";
+mkdirSync(join(workspace, "img"));
+writeFileSync(join(workspace, "img/dot one.png"), Buffer.from(PNG, "base64"));
+
+const original = `---
+title: Browser test
+---
+
+${readFileSync(join(repo, "samples/demo.md"), "utf8")}
+Math $a^2$ here.
+
+![local](img/dot%20one.png)
+
+$$
+E = mc^2
+$$
+
+${Array.from({ length: 40 }, (_, i) => `Filler paragraph ${i}.`).join("\n\n")}
+
+Last _line_.
+`;
+const URI = pathToFileURL(join(workspace, "x.md")).href;
+
+// --- A simulated Zed ---
+let text = original;
+let version = 0;
+let url;
+let initialized = false;
+const history = [text];
+const shown = [];
+const server = spawn(join(repo, "target/debug/markdown-studio-lsp"));
+const send = (message) => {
+  const body = JSON.stringify({ jsonrpc: "2.0", ...message });
+  server.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+};
+const offset = (s, p) => s.split("\n").slice(0, p.line).reduce((n, l) => n + l.length + 1, 0) + p.character;
+function change(next) {
+  history[++version] = text = next;
+  send({
+    method: "textDocument/didChange",
+    params: { textDocument: { uri: URI, version }, contentChanges: [{ text }] },
+  });
+}
+let buffer = Buffer.alloc(0);
+server.stdout.on("data", (data) => {
+  buffer = Buffer.concat([buffer, data]);
+  for (;;) {
+    const head = buffer.indexOf("\r\n\r\n");
+    if (head < 0) return;
+    const length = +/Content-Length: (\d+)/.exec(buffer.subarray(0, head))[1];
+    if (buffer.length < head + 4 + length) return;
+    const m = JSON.parse(buffer.subarray(head + 4, head + 4 + length));
+    buffer = buffer.subarray(head + 4 + length);
+    if (m.id === 1 && m.result) initialized = true;
+    if (m.params?.message?.startsWith("Editor: ")) url = m.params.message.slice(8);
+    if (m.method === "window/showDocument") {
+      shown.push(m.params);
+      send({ id: m.id, result: { success: true } });
+    }
+    if (m.method === "workspace/applyEdit") {
+      const doc = m.params.edit.documentChanges[0];
+      const base = history[doc.textDocument.version];
+      let next = base;
+      for (const e of [...doc.edits].reverse()) {
+        next = next.slice(0, offset(base, e.range.start)) + e.newText + next.slice(offset(base, e.range.end));
+      }
+      change(next);
+      send({ id: m.id, result: { applied: true } });
+    }
+  }
+});
+
+// --- The browser ---
+const browser = spawn(chrome, [
+  "--headless=new",
+  "--remote-debugging-port=0",
+  `--user-data-dir=${profile}`,
+  "--no-first-run",
+  "--disable-component-update",
+  "--disable-background-networking",
+  "--window-size=1100,1100",
+  "about:blank",
+]);
+const problems = [];
+let cdp;
+
+async function connect() {
+  const host = await new Promise((resolve) =>
+    browser.stderr.on("data", (d) => {
+      const m = /DevTools listening on ws:\/\/([^/]+)/.exec(d);
+      if (m) resolve(m[1]);
+    }),
+  );
+  const pages = await (await fetch(`http://${host}/json`)).json();
+  const ws = new WebSocket(pages.find((p) => p.type === "page").webSocketDebuggerUrl);
+  await new Promise((r) => (ws.onopen = r));
+  let id = 0;
+  const waiting = new Map();
+  ws.onmessage = (event) => {
+    const m = JSON.parse(event.data);
+    if (m.id) return waiting.get(m.id)(m);
+    if (m.method === "Runtime.exceptionThrown") problems.push(m.params.exceptionDetails.exception?.description);
+    if (m.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(m.params.type)) {
+      problems.push(m.params.args.map((a) => a.value ?? a.description).join(" "));
+    }
+    if (m.method === "Log.entryAdded" && ["error", "warning"].includes(m.params.entry.level)) {
+      problems.push(`${m.params.entry.text} ${m.params.entry.url ?? ""}`);
+    }
+  };
+  cdp = async (method, params = {}) => {
+    const reply = await new Promise((r) => {
+      waiting.set(++id, r);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+    if (reply.error) throw new Error(reply.error.message);
+    return reply.result;
+  };
+}
+
+async function js(expression) {
+  const { result, exceptionDetails } = await cdp("Runtime.evaluate", {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+  });
+  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? expression);
+  return result.value;
+}
+const shot = async (name) =>
+  writeFileSync(join(shots, `${name}.png`), Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
+const type = (inserted) => cdp("Input.insertText", { text: inserted });
+async function press(key, code, text) {
+  for (const type of ["keyDown", "keyUp"]) {
+    await cdp("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, text: type === "keyDown" ? text : undefined });
+  }
+}
+async function click(selector, modifiers = 0) {
+  const at = await js(`(() => { const e = ${selector}; e.scrollIntoView({ block: "center" });
+    const r = e.getBoundingClientRect(); return { x: r.x + Math.min(r.width / 2, 20), y: r.y + r.height / 2 } })()`);
+  await sleep(100);
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await cdp("Input.dispatchMouseEvent", { type, ...at, modifiers, button: "left", clickCount: 1 });
+  }
+}
+/** Puts the cursor after the first occurrence of `word`. */
+async function cursorAfter(word) {
+  await js(`(() => {
+    const root = document.querySelector(".ProseMirror");
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode()); ) {
+      const i = n.data.indexOf(${JSON.stringify(word)});
+      if (i < 0) continue;
+      root.focus();
+      n.parentElement.scrollIntoView({ block: "center" });
+      getSelection().collapse(n, i + ${word.length});
+      return;
+    }
+    throw new Error("no text " + ${JSON.stringify(word)});
+  })()`);
+  await sleep(100);
+}
+const editorText = () => js(`document.querySelector(".ProseMirror").textContent`);
+const passed = (what) => console.log("ok", what);
+
+async function main() {
+  await connect();
+  send({
+    id: 1,
+    method: "initialize",
+    params: {
+      capabilities: {},
+      rootUri: pathToFileURL(workspace).href,
+      initializationOptions: { preview: { port: 0, open_browser: false } },
+    },
+  });
+  await until("initialize", () => initialized);
+  send({ method: "textDocument/didOpen", params: { textDocument: { uri: URI, languageId: "markdown", version, text } } });
+  send({ id: 2, method: "workspace/executeCommand", params: { command: "markdownStudio.openEditor", arguments: [URI] } });
+  await until("the editor URL", () => url);
+  for (const domain of ["Runtime", "Log", "Page"]) await cdp(domain + ".enable");
+  const theme = (value) => cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] });
+  await theme("light");
+  await cdp("Page.navigate", { url });
+  await until("the document", async () => (await js(`document.getElementById("status")?.textContent`)) === "Synced");
+
+  await until("the diagram", () => js(`!!document.querySelector(".preview svg[id^=mermaid]")`));
+  await until("the local image", () => js(`document.querySelector(".ProseMirror img[alt=local]")?.naturalWidth === 4`));
+  assert.ok(await js(`!!document.querySelector(".preview .katex")`));
+  await sleep(500);
+  await shot("light");
+  assert.strictEqual(text, original, "opening must not edit");
+  passed("renders diagrams, math and local images without editing");
+
+  await cursorAfter("Last ");
+  await type("typed ");
+  await until("the edit", () => text !== original);
+  assert.strictEqual(text, original.replace("Last _line_", "Last typed _line_"));
+  passed("typing edits only that place");
+
+  await cursorAfter("a done task");
+  await press("Enter", 13, "\r");
+  await sleep(200);
+  await type("new item");
+  await until("the new task", () => text.includes("- [x] a done task\n- [ ] new item\n"));
+  passed("Enter after a done task starts an open one");
+
+  let before = text;
+  change(text.replace("Use this file", "Please use this file"));
+  await until("Zed's change", async () => (await editorText()).includes("Please use this file"));
+  await sleep(500);
+  assert.strictEqual(text, before.replace("Use this file", "Please use this file"));
+  passed("shows changes from Zed without echoing them");
+
+  await click(`document.querySelector(".milkdown-list-item-block .label-wrapper")`);
+  await until("the checkbox", () => text.includes("- [x] a task"));
+  passed("checkbox");
+
+  await js(`(() => { const t = document.querySelector("#front-matter textarea");
+    t.value = "title: Changed"; t.dispatchEvent(new Event("input")) })()`);
+  await until("front matter", () => text.startsWith("---\ntitle: Changed\n---\n\n# Demo"));
+  passed("front matter");
+
+  // The diagram shows its source on request.
+  await click(`document.querySelector(".preview-toggle-button")`);
+  await until("the source", () => js(`!!document.querySelector(".cm-content")?.offsetParent`));
+  await js(`(() => { const line = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent.includes("A-->B"));
+    line.closest(".cm-content").focus(); getSelection().selectAllChildren(line); getSelection().collapseToEnd() })()`);
+  await sleep(100);
+  await type(" B-->C;");
+  await until("the diagram source", () => text.includes("```mermaid\ngraph TD; A-->B; B-->C;\n```"));
+  passed("diagram source can be edited");
+
+  // A new diagram stays open while it is being written.
+  await cursorAfter("Math ");
+  await press("End", 35);
+  await press("Enter", 13, "\r");
+  await type("```mermaid");
+  await press("Enter", 13, "\r");
+  await sleep(300);
+  await type("graph LR; X-->Y;");
+  await until("the new diagram", () => text.includes("```mermaid\ngraph LR; X-->Y;\n```"));
+  await sleep(700);
+  assert.ok(await js(`[...document.querySelectorAll(".cm-content")].some((c) => c.textContent.includes("X-->Y") && c.offsetParent)`));
+  passed("a new diagram keeps its source visible");
+
+  // Pasting an image saves it next to the document.
+  await cursorAfter("Filler paragraph 0.");
+  await js(`(() => { const bytes = Uint8Array.from(atob("${PNG}"), (c) => c.charCodeAt(0));
+    const data = new DataTransfer(); data.items.add(new File([bytes], "pasted shot.png", { type: "image/png" }));
+    document.querySelector(".ProseMirror").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })) })()`);
+  await until("the pasted image", () => text.includes("Filler paragraph 0.![pasted shot](assets/pasted-shot.png)"));
+  assert.ok(existsSync(join(workspace, "assets/pasted-shot.png")));
+  await until("it to show", () => js(`document.querySelector('img[alt="pasted shot"]')?.naturalWidth === 4`));
+  assert.ok(!text.includes("blob:"));
+  passed("pasted images are saved and shown");
+
+  // Zed's cursor scrolls the browser, once the user is no longer typing there.
+  await js(`document.activeElement.blur(); scrollTo(0, 0)`);
+  const line = text.split("\n").indexOf("Filler paragraph 35.");
+  send({ id: 3, method: "textDocument/documentHighlight", params: { textDocument: { uri: URI }, position: { line, character: 2 } } });
+  await until("the scroll", () =>
+    js(`(() => { const p = [...document.querySelectorAll(".ProseMirror p")].find((p) => p.textContent === "Filler paragraph 35.");
+      const r = p.getBoundingClientRect(); return scrollY > 200 && r.top >= 0 && r.bottom <= innerHeight })()`));
+  passed("follows Zed's cursor");
+
+  await click(`[...document.querySelectorAll(".ProseMirror p")].find((p) => p.textContent === "Filler paragraph 20.")`, 1);
+  await until("showDocument", () => shown.length);
+  assert.strictEqual(shown[0].selection.start.line, text.split("\n").indexOf("Filler paragraph 20."));
+  passed("Alt+click moves Zed's cursor");
+
+  await js(`scrollTo(0, 0)`);
+  await theme("dark");
+  await sleep(500);
+  await shot("dark");
+  before = text;
+  send({ method: "textDocument/didClose", params: { textDocument: { uri: URI } } });
+  await until("the lock", () => js(`document.querySelector(".ProseMirror").contentEditable === "false"`));
+  assert.strictEqual(text, before);
+  passed("closing locks the editor");
+
+  assert.deepStrictEqual(problems, []);
+  passed("no console errors or policy violations");
+}
+
+let failed = false;
+const timeout = setTimeout(() => {
+  console.error("timed out", problems);
+  finish(1);
+}, 90_000);
+function finish(code) {
+  clearTimeout(timeout);
+  server.kill();
+  browser.on("exit", () => {
+    for (const dir of [workspace, profile]) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    process.exit(code);
+  });
+  browser.kill();
+}
+try {
+  await main();
+} catch (error) {
+  failed = true;
+  console.error(error);
+  console.error("browser problems:", problems);
+  await shot("failure").catch(() => {});
+}
+finish(failed ? 1 : 0);

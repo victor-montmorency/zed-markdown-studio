@@ -1,0 +1,98 @@
+/** What Markdown Studio adds to or changes in the Crepe editor. */
+import { codeBlockConfig } from "@milkdown/kit/component/code-block";
+import { editorViewOptionsCtx } from "@milkdown/kit/core";
+import type { Ctx } from "@milkdown/kit/ctx";
+import { uploadConfig } from "@milkdown/kit/plugin/upload";
+import { imageSchema } from "@milkdown/kit/preset/commonmark";
+import { $view } from "@milkdown/kit/utils";
+import { splitListItem } from "prosemirror-schema-list";
+import type { EditorOptions } from "./editor";
+import { renderMermaid } from "./mermaid";
+
+/** Adds Mermaid diagrams to the code block previews. */
+export function configureCodeBlocks(ctx: Ctx) {
+  ctx.update(codeBlockConfig.key, (config) => ({
+    ...config,
+    renderPreview: (language, content, apply) => {
+      if (language.toLowerCase() !== "mermaid" || !content.trim()) {
+        return config.renderPreview(language, content, apply);
+      }
+      // Returning nothing shows a placeholder until `apply` is called.
+      void renderMermaid(content).then(apply);
+    },
+  }));
+}
+
+/**
+ * Blocks with a preview (diagrams, formulas) show only the preview, except
+ * those that appear while the user is working in the editor.
+ */
+export const previewUnlessEditing = (root: HTMLElement) => (ctx: Ctx) => {
+  ctx.update(codeBlockConfig.key, (config) =>
+    Object.defineProperty({ ...config }, "previewOnlyByDefault", {
+      enumerable: true,
+      get: () => !root.contains(root.ownerDocument.activeElement),
+    }),
+  );
+};
+
+/** Enter at the end of a done task starts a task that is not done. */
+export function configureLists(ctx: Ctx) {
+  ctx.update(editorViewOptionsCtx, (options) => ({
+    ...options,
+    handleKeyDown: (view, event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || view.composing) return false;
+      const { $from, empty } = view.state.selection;
+      if (!empty || $from.depth < 2 || $from.parentOffset !== $from.parent.content.size) return false;
+      const item = $from.node(-1);
+      if (item.type.name !== "list_item" || item.attrs.checked !== true || !$from.parent.content.size) return false;
+      return splitListItem(item.type, { ...item.attrs, checked: false })(view.state, view.dispatch);
+    },
+  }));
+}
+
+/** Pasted and dropped images are saved next to the document. */
+export function configureUpload(ctx: Ctx, { uploadImage, onError }: EditorOptions) {
+  ctx.update(uploadConfig.key, (config) => ({
+    ...config,
+    uploader: async (files, schema) => {
+      const images = Array.from(files).filter((file) => file.type.startsWith("image/"));
+      const nodes = await Promise.all(
+        images.map(async (file) => {
+          try {
+            // Without somewhere to save it, an image cannot be referred to.
+            if (!uploadImage) return [];
+            const src = await uploadImage(file);
+            const alt = file.name.replace(/\.[^.]*$/, "");
+            return [schema.nodes.image!.create({ src, alt })];
+          } catch (error) {
+            onError?.(`Could not save ${file.name}: ${error instanceof Error ? error.message : error}`);
+            return [];
+          }
+        }),
+      );
+      return nodes.flat();
+    },
+  }));
+}
+
+/** Shows local images through the server while the document keeps their path. */
+export const imageView = (resolve: (src: string) => string) =>
+  $view(imageSchema.node, () => (initial) => {
+    const dom = document.createElement("img");
+    const show = ({ attrs }: typeof initial) => {
+      const url = attrs.src ? resolve(attrs.src) : "";
+      if (dom.getAttribute("src") !== url) dom.setAttribute("src", url);
+      dom.alt = attrs.alt;
+      dom.title = attrs.title;
+    };
+    show(initial);
+    return {
+      dom,
+      update: (node) => {
+        if (node.type !== initial.type) return false;
+        show(node);
+        return true;
+      },
+    };
+  });

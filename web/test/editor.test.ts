@@ -163,6 +163,36 @@ describe("source preservation", () => {
     expect(editor.getSource()).toBe(`${bullet} one\n${bullet} two\n${bullet} three\n\nend\n`);
   });
 
+  it("shows and edits the front matter", () => {
+    open("---\ntitle: a\n---\n\ntext\n");
+    expect(editor.getFrontMatter()).toBe("title: a");
+    editor.setFrontMatter("title: b\ndraft: true");
+    expect(editor.getSource()).toBe("---\ntitle: b\ndraft: true\n---\n\ntext\n");
+    open("text\n");
+    expect(editor.getFrontMatter()).toBeNull();
+  });
+
+  it("maps blocks to source offsets and back", () => {
+    const source = "---\na: 1\n---\n\n# T\n\n[x]: https://example.com\n\nsecond\n";
+    open(source);
+    const second = editor.view.state.doc.child(0).nodeSize + 1;
+    expect(editor.offsetAt(1)).toBe(source.indexOf("# T"));
+    expect(editor.offsetAt(second)).toBe(source.indexOf("second"));
+  });
+
+  it("starts an unchecked task after a done one", () => {
+    open("- [x] done\n");
+    let at = 0;
+    editor.view.state.doc.descendants((n, pos) => {
+      if (n.text === "done") at = pos + n.nodeSize;
+    });
+    editor.view.dispatch(editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, at)));
+    const event = new KeyboardEvent("keydown", { key: "Enter" });
+    expect(editor.view.someProp("handleKeyDown", (handle) => handle(editor.view, event))).toBe(true);
+    editor.view.dispatch(editor.view.state.tr.insertText("next"));
+    expect(editor.getSource()).toBe("- [x] done\n- [ ] next\n");
+  });
+
   it("keeps table layout where the width allows", () => {
     open(FIXTURE);
     type("Column A", "!");

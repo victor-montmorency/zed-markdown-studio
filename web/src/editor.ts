@@ -15,6 +15,7 @@ import { Plugin } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { ParserState } from "@milkdown/kit/transformer";
 import { $prose } from "@milkdown/kit/utils";
+import { configureCodeBlocks, configureLists, configureUpload, imageView, previewUnlessEditing } from "./extensions";
 import { commonSubsequence, SourceDocument, type Block, type Codec } from "./source";
 
 interface MdNode {
@@ -30,8 +31,16 @@ function createCodec(ctx: Ctx): Codec {
   const toDoc = (tree: MdNode) =>
     ParserState.create(schema, { parse: () => tree, runSync: (t: unknown) => t } as never)("");
 
-  return {
-    parse: (source) => ParserState.create(schema, remark)(source),
+  const codec: Codec = {
+    parse(source) {
+      const parsed = codec.blocks(source);
+      // Built from the blocks to avoid parsing twice.
+      const nodes = parsed?.blocks.flatMap((b) => b.nodes);
+      const doc = nodes?.length
+        ? schema.topNodeType.createChecked(null, nodes)
+        : ParserState.create(schema, remark)(source);
+      return { doc, parsed };
+    },
 
     blocks(source) {
       const raw = remark.parse(source) as unknown as MdNode;
@@ -68,6 +77,7 @@ function createCodec(ctx: Ctx): Codec {
         // A space still being typed at the end of a line is not written yet.
         .replace(/(?:&#x20;|&#x9;)+$/gm, ""),
   };
+  return codec;
 }
 
 /** Changes `view` into `next`, touching as little as possible to keep the cursor. */
@@ -110,7 +120,15 @@ function replaceContent(view: EditorView, next: Node, key: (n: Node) => string) 
   view.dispatch(tr.setMeta("addToHistory", false));
 }
 
-export async function createEditor(root: HTMLElement, onInput: () => void) {
+export interface EditorOptions {
+  /** The URL that shows an image written as `src` in the document. */
+  resolveImage?: (src: string) => string;
+  /** Saves a pasted or dropped image and returns the path to write. */
+  uploadImage?: (file: File) => Promise<string>;
+  onError?: (message: string) => void;
+}
+
+export async function createEditor(root: HTMLElement, onInput: () => void, options: EditorOptions = {}) {
   let loading = false;
   const crepe = new Crepe({
     root,
@@ -133,11 +151,20 @@ export async function createEditor(root: HTMLElement, onInput: () => void) {
         }),
     ),
   );
+  crepe.editor
+    .config((ctx) => configureCodeBlocks(ctx))
+    .config((ctx) => configureLists(ctx))
+    .config((ctx) => configureUpload(ctx, options))
+    .use(imageView(options.resolveImage ?? ((src) => src)));
   await crepe.create();
 
   // Code blocks follow the system theme, like the rest of the page.
   const dark = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
-  const paint = () => crepe.editor.action(setCodeMirrorTheme(dark?.matches ? oneDark : []));
+  const paint = () => {
+    crepe.editor.action(setCodeMirrorTheme(dark?.matches ? oneDark : []));
+    // Changing the theme copies the settings, so this must follow it.
+    crepe.editor.action(previewUnlessEditing(root));
+  };
   paint();
   dark?.addEventListener("change", paint);
 
@@ -151,18 +178,50 @@ export async function createEditor(root: HTMLElement, onInput: () => void) {
     return value;
   };
 
+  /** The position and index among visible nodes of every top-level block. */
+  const visible = () => {
+    const found: { pos: number; end: number }[] = [];
+    view.state.doc.forEach((node, pos) => {
+      if (node.type.name !== "paragraph" || node.content.size > 0) found.push({ pos, end: pos + node.nodeSize });
+    });
+    return found;
+  };
+
   return {
     view,
     getSource: () => document.update(view.state.doc),
+    getFrontMatter: () => document.frontMatter,
+    setFrontMatter(text: string) {
+      document.setFrontMatter(text);
+      onInput();
+    },
+    /** Scrolls to the block at a source offset, unless the user is busy here. */
+    reveal(offset: number) {
+      if (root.contains(root.ownerDocument.activeElement)) return;
+      const index = document.nodeAt(offset);
+      const block = index === null ? undefined : visible()[index];
+      const dom = block && view.nodeDOM(block.pos);
+      if (!(dom instanceof HTMLElement)) return;
+      dom.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      // An animation leaves the DOM, which the editor watches, untouched.
+      dom.animate?.([{ backgroundColor: "rgb(120 160 255 / 25%)" }, { backgroundColor: "transparent" }], 900);
+    },
+    /** The source offset of the block at a document position. */
+    offsetAt(pos: number) {
+      document.update(view.state.doc);
+      const index = visible().findIndex((block) => pos < block.end);
+      return index < 0 ? null : document.offsetOf(index);
+    },
     setSource(source: string) {
       if (source === document.source) return;
       loading = true;
       try {
-        replaceContent(view, codec.parse(SourceDocument.body(source)), key);
+        const { doc, parsed } = codec.parse(SourceDocument.body(source));
+        replaceContent(view, doc, key);
+        document.load(source, view.state.doc, parsed);
       } finally {
         loading = false;
       }
-      document.load(source, view.state.doc);
     },
     setEnabled(enabled: boolean) {
       crepe.setReadonly(!enabled);

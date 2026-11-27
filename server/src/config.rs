@@ -18,6 +18,10 @@ pub struct Preview {
     pub open_on_start: bool,
     /// Launch a browser. When `false` the URL is only written to the log.
     pub open_browser: bool,
+    /// Scroll the editor to Zed's cursor.
+    pub follow_cursor: bool,
+    /// Where pasted images are saved, relative to the document's directory.
+    pub image_dir: String,
 }
 
 impl Default for Preview {
@@ -26,6 +30,8 @@ impl Default for Preview {
             port: 7878,
             open_on_start: false,
             open_browser: true,
+            follow_cursor: true,
+            image_dir: "assets".into(),
         }
     }
 }

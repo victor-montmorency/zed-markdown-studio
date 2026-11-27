@@ -4,6 +4,7 @@
 //! Messages are handled one at a time (see `main`) so that document changes
 //! keep their order. No handler may therefore wait for a request to the client.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -22,7 +23,9 @@ const OPEN_EDITOR_TITLE: &str = "Markdown Studio: Open editor in browser";
 pub struct Backend {
     client: Client,
     hub: Arc<Mutex<Hub>>,
-    config: Mutex<Config>,
+    config: Arc<Mutex<Config>>,
+    /// The workspace folders open in Zed.
+    roots: Mutex<Arc<[PathBuf]>>,
     /// Started on first use.
     web: Arc<tokio::sync::Mutex<Option<WebServer>>>,
     opened_on_start: AtomicBool,
@@ -33,7 +36,8 @@ impl Backend {
         Self {
             client,
             hub: Arc::default(),
-            config: Mutex::default(),
+            config: Arc::default(),
+            roots: Mutex::new(Arc::from([])),
             web: Arc::default(),
             opened_on_start: AtomicBool::new(false),
         }
@@ -49,14 +53,16 @@ impl Backend {
         let client = self.client.clone();
         let hub = self.hub.clone();
         let web = self.web.clone();
-        let config = self.config.lock().unwrap().preview.clone();
+        let config = self.config.clone();
+        let roots = self.roots.lock().unwrap().clone();
+        let open_browser = config.lock().unwrap().preview.open_browser;
         tokio::spawn(async move {
             let Some(doc) = hub.lock().unwrap().id_of(&uri) else {
                 return;
             };
             let mut web = web.lock().await;
             if web.is_none() {
-                match WebServer::start(config.port, hub, client.clone()).await {
+                match WebServer::start(hub, config, roots, client.clone()).await {
                     Ok(server) => *web = Some(server),
                     Err(e) => {
                         let message = format!("Markdown Studio could not start its server: {e}");
@@ -71,7 +77,7 @@ impl Backend {
             client
                 .log_message(MessageType::INFO, format!("Editor: {url}"))
                 .await;
-            if config.open_browser {
+            if open_browser {
                 if let Err(e) = open::that_detached(&url) {
                     let message = format!("Could not open a browser ({e}). Open {url}");
                     client.show_message(MessageType::WARNING, message).await;
@@ -84,6 +90,12 @@ impl Backend {
 #[tower_lsp::async_trait]
 impl LanguageServer for Backend {
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
+        #[allow(deprecated)] // `root_uri` is all that older clients send.
+        let uris = match params.workspace_folders {
+            Some(folders) => folders.into_iter().map(|f| f.uri).collect(),
+            None => Vec::from_iter(params.root_uri),
+        };
+        *self.roots.lock().unwrap() = uris.iter().filter_map(|u| u.to_file_path().ok()).collect();
         if let Some(options) = params.initialization_options {
             self.configure(options);
         }
@@ -93,6 +105,8 @@ impl LanguageServer for Backend {
                     TextDocumentSyncKind::FULL,
                 )),
                 code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
+                // Asked for on every cursor move, which is how we follow it.
+                document_highlight_provider: Some(OneOf::Left(true)),
                 execute_command_provider: Some(ExecuteCommandOptions {
                     commands: vec![CMD_OPEN_EDITOR.into()],
                     ..Default::default()
@@ -137,6 +151,20 @@ impl LanguageServer for Backend {
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         self.hub.lock().unwrap().close(&params.text_document.uri);
+    }
+
+    async fn document_highlight(
+        &self,
+        params: DocumentHighlightParams,
+    ) -> Result<Option<Vec<DocumentHighlight>>> {
+        if self.config.lock().unwrap().preview.follow_cursor {
+            let at = params.text_document_position_params;
+            self.hub
+                .lock()
+                .unwrap()
+                .cursor(&at.text_document.uri, at.position);
+        }
+        Ok(None)
     }
 
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {

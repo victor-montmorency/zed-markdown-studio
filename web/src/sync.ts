@@ -5,14 +5,13 @@ export type ServerMessage =
   | { type: "doc"; text: string; version: number }
   | { type: "ack"; op_id: number; version: number }
   | { type: "resync"; op_id: number; applied: boolean; text: string; version: number }
+  | { type: "cursor"; offset: number }
   | { type: "closed" };
 
-export interface ClientMessage {
-  type: "edit";
-  op_id: number;
-  base_version: number;
-  edits: Splice[];
-}
+export type ClientMessage =
+  | { type: "edit"; op_id: number; base_version: number; edits: Splice[] }
+  /** Move Zed's cursor to this place. */
+  | { type: "reveal"; offset: number };
 
 export interface SyncEditor {
   getSource(): string;
@@ -20,6 +19,8 @@ export interface SyncEditor {
   setEnabled(enabled: boolean): void;
   /** Whether an input method is mid-word, when the content must not change. */
   composing(): boolean;
+  /** Shows where Zed's cursor is. */
+  reveal(offset: number): void;
 }
 
 export interface View {
@@ -130,6 +131,8 @@ export class Session {
         this.adopt(base, message.text, message.version);
         return;
       }
+      case "cursor":
+        return this.editor.reveal(message.offset);
       case "closed":
         return this.close("Closed in Zed");
     }

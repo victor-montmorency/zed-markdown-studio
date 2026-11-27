@@ -1,4 +1,4 @@
-.PHONY: web server extension check fmt
+.PHONY: web server extension check browser-test fmt
 
 web: web/node_modules
 	cd web && npm run build
@@ -20,6 +20,10 @@ check: web
 	cargo clippy --workspace -- -D warnings
 	cargo test --workspace
 	cd extension && cargo fmt --check && cargo clippy --target wasm32-wasip2 -- -D warnings
+
+# Needs a Chromium-based browser.
+browser-test: server
+	node web/e2e/browser.mjs
 
 fmt:
 	cargo fmt --all

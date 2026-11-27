@@ -16,11 +16,17 @@ export interface Block {
   nodes: Node[];
 }
 
+export interface Parsed {
+  blocks: Block[];
+  /** The source of all link definitions. */
+  definitions: string;
+}
+
 export interface Codec {
-  /** The whole editor document for a source. */
-  parse(source: string): Node;
+  /** The whole editor document for a source, and its blocks if it has them. */
+  parse(source: string): { doc: Node; parsed: Parsed | null };
   /** The source split into top-level blocks, or `null` if it cannot be. */
-  blocks(source: string): { blocks: Block[]; definitions: string } | null;
+  blocks(source: string): Parsed | null;
   /** Canonical Markdown for consecutive top-level nodes. */
   serialize(nodes: Node[]): string;
 }
@@ -33,7 +39,8 @@ interface Segment {
   keys: string[];
 }
 
-const FRONT_MATTER = /^---\n(?!\n)[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\n+|$)/;
+/** Opening fence, content, and closing fence with the blank lines after it. */
+const FRONT_MATTER = /^(---\n)(?!\n)([\s\S]*?)(\n(?:---|\.\.\.)[ \t]*(?:\n+|$))/;
 /** A bullet list marker, after any indentation and quote markers. */
 const BULLET = /^([ \t>]*)([-*+]) /m;
 const BLANK_LINE = /\n[ \t]*\n/;
@@ -66,12 +73,52 @@ export class SourceDocument {
     return source.slice(FRONT_MATTER.exec(source)?.[0].length ?? 0);
   }
 
+  /** The text between the front matter fences, if the source has them. */
+  get frontMatter(): string | null {
+    return FRONT_MATTER.exec(this.lead)?.[2] ?? null;
+  }
+
+  setFrontMatter(text: string): void {
+    this.lead = this.lead.replace(FRONT_MATTER, (_, open, __, close) => open + text + close);
+  }
+
+  /** Where the block of the given visible node starts in the source. */
+  offsetOf(node: number): number {
+    let offset = this.lead.length;
+    let seen = 0;
+    for (const [i, s] of this.segments.entries()) {
+      if (i) offset += s.gap.length;
+      seen += s.keys.length;
+      if (seen > node) break;
+      offset += s.src.length;
+    }
+    return offset;
+  }
+
+  /** The visible node showing the source at `offset`. */
+  nodeAt(offset: number): number | null {
+    let end = this.lead.length;
+    if (offset < end) return null;
+    let seen = 0;
+    for (const [i, s] of this.segments.entries()) {
+      end += (i ? s.gap.length : 0) + s.src.length;
+      if (offset <= end || i === this.segments.length - 1) {
+        if (!s.keys.length) return seen ? seen - 1 : null;
+        // A segment may hold several blocks: pick by how far into it we are.
+        const into = Math.max(0, offset - (end - s.src.length)) / (s.src.length + 1);
+        return seen + Math.min(s.keys.length - 1, Math.floor(into * s.keys.length));
+      }
+      seen += s.keys.length;
+    }
+    return null;
+  }
+
   /** Adopts `source`, which the editor currently shows as `doc`. */
-  load(source: string, doc: Node): void {
+  load(source: string, doc: Node, known?: Parsed | null): void {
     const body = SourceDocument.body(source);
     this.lead = source.slice(0, source.length - body.length);
     const keys = visibleNodes(doc).map((n) => this.key(n));
-    const parsed = this.codec.blocks(body);
+    const parsed = known === undefined ? this.codec.blocks(body) : known;
     this.definitions = parsed?.definitions ?? "";
 
     const count = parsed?.blocks.reduce((n, b) => n + b.nodes.length, 0);

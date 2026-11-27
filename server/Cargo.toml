@@ -8,7 +8,7 @@ description = "Language server behind the Markdown Studio Zed extension"
 
 [dependencies]
 tower-lsp = "0.20"
-tokio = { version = "1", features = ["io-std", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-std", "macros", "net", "rt-multi-thread", "sync", "time"] }
 serde_json = "1"
 axum = { version = "0.8", features = ["ws"] }
 serde = { version = "1.0.229", features = ["derive"] }

@@ -10,6 +10,7 @@ function setup() {
     setSource: (s: string) => void (editor.text = s),
     setEnabled: (e: boolean) => void (editor.enabled = e),
     composing: () => editor.busy,
+    reveal: () => {},
   };
   const sent: ClientMessage[] = [];
   let notice = "";

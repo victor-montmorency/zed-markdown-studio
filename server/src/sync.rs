@@ -12,9 +12,9 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
-use tower_lsp::lsp_types::{Range, TextEdit, Url};
+use tower_lsp::lsp_types::{Position, Range, TextEdit, Url};
 
-use crate::document::{byte_offset, normalize, position};
+use crate::document::{byte_offset, normalize, position, position_of_utf16, utf16_offset};
 
 pub type DocId = u64;
 pub type ClientId = u64;
@@ -35,6 +35,8 @@ pub enum ClientMessage {
         base_version: i32,
         edits: Vec<Splice>,
     },
+    /// Show this place (a UTF-16 offset) in Zed.
+    Reveal { offset: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -52,6 +54,8 @@ pub enum ServerMessage {
         text: String,
         version: i32,
     },
+    /// Where Zed's cursor is, as a UTF-16 offset.
+    Cursor { offset: usize },
     /// The document is no longer open in Zed.
     Closed,
 }
@@ -64,6 +68,13 @@ pub struct ZedEdit {
     pub uri: Url,
     pub version: i32,
     pub edits: Vec<TextEdit>,
+}
+
+/// What a browser message asks of Zed.
+#[derive(Debug)]
+pub enum Action {
+    Edit(ZedEdit),
+    Reveal { uri: Url, position: Position },
 }
 
 struct Pending {
@@ -172,21 +183,51 @@ impl Hub {
         self.clients.remove(&client);
     }
 
-    /// Handles a message from a browser. Returns the edit to send to Zed, if any.
-    pub fn handle(&mut self, client: ClientId, message: ClientMessage) -> Option<ZedEdit> {
-        let ClientMessage::Edit {
-            op_id,
-            base_version,
-            edits,
-        } = message;
+    /// Tells the browsers where Zed's cursor is.
+    pub fn cursor(&self, uri: &Url, at: Position) {
+        let Some(&id) = self.ids.get(uri) else { return };
+        if let Some(doc) = self.docs.get(&id) {
+            let offset = utf16_offset(&doc.text, at);
+            self.broadcast(id, None, ServerMessage::Cursor { offset });
+        }
+    }
+
+    /// Handles a message from a browser. Returns what to ask of Zed, if anything.
+    pub fn handle(&mut self, client: ClientId, message: ClientMessage) -> Option<Action> {
         let id = self.clients.get(&client)?.0;
+        match message {
+            ClientMessage::Edit {
+                op_id,
+                base_version,
+                edits,
+            } => self
+                .edit(client, id, op_id, base_version, &edits)
+                .map(Action::Edit),
+            ClientMessage::Reveal { offset } => {
+                let doc = self.docs.get(&id)?;
+                Some(Action::Reveal {
+                    uri: doc.uri.clone(),
+                    position: position_of_utf16(&doc.text, offset)?,
+                })
+            }
+        }
+    }
+
+    fn edit(
+        &mut self,
+        client: ClientId,
+        id: DocId,
+        op_id: u64,
+        base_version: i32,
+        edits: &[Splice],
+    ) -> Option<ZedEdit> {
         let Some(doc) = self.docs.get_mut(&id) else {
             self.send(client, ServerMessage::Closed);
             return None;
         };
 
         let current = base_version == doc.version && doc.pending.is_none();
-        let Some((expected, lsp_edits)) = current.then(|| splice(&doc.text, &edits)).flatten()
+        let Some((expected, lsp_edits)) = current.then(|| splice(&doc.text, edits)).flatten()
         else {
             let reply = resync(op_id, false, doc);
             self.send(client, reply);
@@ -317,6 +358,13 @@ mod tests {
         }
     }
 
+    fn zed_edit(hub: &mut Hub, client: ClientId, message: ClientMessage) -> Option<ZedEdit> {
+        hub.handle(client, message).map(|action| match action {
+            Action::Edit(edit) => edit,
+            other => panic!("not an edit: {other:?}"),
+        })
+    }
+
     fn is_resync(message: ServerMessage, was_applied: bool) -> bool {
         matches!(message, ServerMessage::Resync { op_id: 7, applied, .. } if applied == was_applied)
     }
@@ -327,7 +375,7 @@ mod tests {
         let (a, mut a_rx) = client(&mut hub);
         let (_b, mut b_rx) = client(&mut hub);
 
-        let zed = hub.handle(a, edit(0, 4, 5, "c")).unwrap();
+        let zed = zed_edit(&mut hub, a, edit(0, 4, 5, "c")).unwrap();
         assert_eq!(zed.version, 0);
         assert_eq!(
             zed.edits[0].range,
@@ -356,7 +404,7 @@ mod tests {
         let (a, mut rx) = client(&mut hub);
         hub.change(&uri(), "abcd".into(), 1);
         rx.try_recv().unwrap();
-        assert!(hub.handle(a, edit(0, 0, 0, "x")).is_none());
+        assert!(zed_edit(&mut hub, a, edit(0, 0, 0, "x")).is_none());
         assert!(is_resync(rx.try_recv().unwrap(), false));
     }
 
@@ -365,8 +413,8 @@ mod tests {
         let mut hub = setup("abc");
         let (a, _a_rx) = client(&mut hub);
         let (b, mut b_rx) = client(&mut hub);
-        assert!(hub.handle(a, edit(0, 0, 0, "x")).is_some());
-        assert!(hub.handle(b, edit(0, 0, 0, "y")).is_none());
+        assert!(zed_edit(&mut hub, a, edit(0, 0, 0, "x")).is_some());
+        assert!(zed_edit(&mut hub, b, edit(0, 0, 0, "y")).is_none());
         assert!(is_resync(b_rx.try_recv().unwrap(), false));
     }
 
@@ -374,7 +422,7 @@ mod tests {
     fn merged_edit_resyncs_the_author() {
         let mut hub = setup("abc");
         let (a, mut rx) = client(&mut hub);
-        let zed = hub.handle(a, edit(0, 0, 0, "x")).unwrap();
+        let zed = zed_edit(&mut hub, a, edit(0, 0, 0, "x")).unwrap();
         hub.change(&uri(), "abcZ".into(), 1);
         hub.change(&uri(), "xabcZ".into(), 2);
         assert!(rx.try_recv().is_err());
@@ -386,10 +434,10 @@ mod tests {
     fn refused_edit_resyncs_and_frees_the_document() {
         let mut hub = setup("abc");
         let (a, mut rx) = client(&mut hub);
-        let zed = hub.handle(a, edit(0, 0, 0, "x")).unwrap();
+        let zed = zed_edit(&mut hub, a, edit(0, 0, 0, "x")).unwrap();
         hub.settle(zed.doc, zed.op_id, false);
         assert!(is_resync(rx.try_recv().unwrap(), false));
-        assert!(hub.handle(a, edit(0, 0, 0, "x")).is_some());
+        assert!(zed_edit(&mut hub, a, edit(0, 0, 0, "x")).is_some());
     }
 
     #[test]
@@ -397,9 +445,23 @@ mod tests {
         let mut hub = setup("a😀b");
         let (a, mut rx) = client(&mut hub);
         for (start, end) in [(2, 2), (3, 1), (0, 99)] {
-            assert!(hub.handle(a, edit(0, start, end, "x")).is_none());
+            assert!(zed_edit(&mut hub, a, edit(0, start, end, "x")).is_none());
             assert!(is_resync(rx.try_recv().unwrap(), false));
         }
+    }
+
+    #[test]
+    fn cursor_and_reveal_use_utf16_offsets() {
+        let mut hub = setup("a😀\nbc");
+        let (a, mut rx) = client(&mut hub);
+        hub.cursor(&uri(), Position::new(1, 1));
+        assert_eq!(rx.try_recv().unwrap(), ServerMessage::Cursor { offset: 5 });
+        let reveal = hub.handle(a, ClientMessage::Reveal { offset: 4 });
+        assert!(matches!(
+            reveal,
+            Some(Action::Reveal { position, .. }) if position == Position::new(1, 0)
+        ));
+        assert!(hub.handle(a, ClientMessage::Reveal { offset: 2 }).is_none());
     }
 
     #[test]
