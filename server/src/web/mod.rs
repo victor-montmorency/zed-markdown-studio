@@ -60,7 +60,7 @@ impl WebServer {
         let port = config.lock().unwrap().preview.port;
         let listener = bind(port).await?;
         let port = listener.local_addr()?.port();
-        let token: Arc<str> = random_token()?.into();
+        let token: Arc<str> = saved_token()?.into();
         let app = App {
             hub,
             config,
@@ -110,6 +110,52 @@ async fn bind(port: u16) -> io::Result<TcpListener> {
     }
 }
 
+/// The directory for files that may be lost: `$XDG_CACHE_HOME` if set, else
+/// the platform's cache directory.
+fn cache_dir() -> Option<PathBuf> {
+    let var = |name| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let base = var("XDG_CACHE_HOME").or_else(|| {
+        if cfg!(windows) {
+            var("LOCALAPPDATA")
+        } else if cfg!(target_os = "macos") {
+            var("HOME").map(|h| h.join("Library/Caches"))
+        } else {
+            var("HOME").map(|h| h.join(".cache"))
+        }
+    })?;
+    Some(base.join("markdown-studio"))
+}
+
+/// A token kept across restarts, so that open editor tabs can reconnect. It is
+/// stored where only the user can read it; a new one is made if it cannot be.
+fn saved_token() -> io::Result<String> {
+    let Some(dir) = cache_dir() else {
+        return random_token();
+    };
+    let path = dir.join("token");
+    if let Ok(saved) = std::fs::read_to_string(&path) {
+        let saved = saved.trim();
+        if saved.len() == 64 && saved.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(saved.to_owned());
+        }
+    }
+    let token = random_token()?;
+    let written = std::fs::create_dir_all(&dir).and_then(|()| {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        io::Write::write_all(&mut options.open(&path)?, token.as_bytes())
+    });
+    // If it could not be saved it still works, only not across restarts.
+    let _ = written;
+    Ok(token)
+}
+
 fn random_token() -> io::Result<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| io::Error::other(e.to_string()))?;
@@ -153,7 +199,9 @@ async fn guard(
     let host = header_str(request.headers(), header::HOST).unwrap_or_default();
     let token = token_of(request.uri().path(), &auth);
     if !is_local_host(host, app.port) || !same_token(token, &app.token) {
-        return StatusCode::FORBIDDEN.into_response();
+        let message = "This editor link has expired. Open the editor again from Zed \
+                       (code actions: Markdown Studio: Open editor in browser).";
+        return (StatusCode::FORBIDDEN, message).into_response();
     }
     let csp = format!(
         // The editor styles elements from script. Images may be remote, as in

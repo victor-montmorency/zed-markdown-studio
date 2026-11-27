@@ -76,14 +76,14 @@ A rewritten block can be normalized when its style can't be kept. For example:
 - Large documents react more slowly: a change made in Zed takes about 0.3 s to appear for a 100 KB file.
 - HTML is shown as source, not rendered.
 - Diagrams keep their old colours when the system theme changes, until they are edited or the page is reloaded.
-- Each time the language server restarts, open the editor again from Zed.
+- If the language server restarts, an open editor tab reconnects by itself, unless the port changed.
 
 ## Security
 
 The editor can change your buffer and save images, so the web server:
 
 - listens on `127.0.0.1` only;
-- requires a random token, new on each run, for every request;
+- requires a random token for every request (kept in your cache directory, readable only by you, so that open tabs survive a restart);
 - checks the `Host` header, and the `Origin` of WebSockets and uploads;
 - only reads image files inside your workspace or the document's directory.
 
@@ -117,7 +117,7 @@ make licenses      # check and collect dependency licenses
    ```
 3. Open `samples/demo.md` and open the editor from the code actions.
 
-After rebuilding, run `editor: restart language server` in Zed and open the editor again. Logs are under `dev: open language server logs`.
+After rebuilding, run `editor: restart language server` in Zed; open editor tabs reconnect. Logs are under `dev: open language server logs`.
 
 ## Releasing
 

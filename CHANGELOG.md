@@ -9,3 +9,4 @@ First version.
 - Follows Zed's cursor, and Alt+click jumps back to Zed.
 - In Zed: code actions for tables and the table of contents, warnings for broken links and images, and completions for anchors and paths.
 - Served on `127.0.0.1` only, with token, `Host` and `Origin` checks.
+- Open editor tabs reconnect after the language server restarts.

@@ -27,6 +27,8 @@ impl Zed {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .kill_on_drop(true)
+            // Keep the saved token away from the user's own.
+            .env("XDG_CACHE_HOME", std::env::temp_dir().join("mds-e2e-cache"))
             .spawn()
             .unwrap();
         Self {
@@ -149,6 +151,9 @@ async fn browser_and_zed_stay_in_sync() {
     let port: u16 = port.parse().unwrap();
     let token = path.split("token=").nth(1).unwrap();
     let host = format!("127.0.0.1:{port}");
+    let doc_path = path.split('?').next().unwrap().to_owned();
+    let doc = doc_path.rsplit('/').next().unwrap().to_owned();
+    let wrong = format!("{doc_path}?token=wrong");
 
     // HTTP access control.
     let page = get(port, path, &host).await;
@@ -164,8 +169,8 @@ async fn browser_and_zed_stay_in_sync() {
     let missing = format!("{prefix}missing.js");
     assert!(get(port, &missing, &host).await.starts_with("HTTP/1.1 404"));
     for (path, host) in [
-        ("/doc/1", host.as_str()),
-        ("/doc/1?token=wrong", host.as_str()),
+        (doc_path.as_str(), host.as_str()),
+        (wrong.as_str(), host.as_str()),
         (forged.as_str(), host.as_str()),
         (script, "evil.example"),
         (path, "evil.example"),
@@ -175,7 +180,7 @@ async fn browser_and_zed_stay_in_sync() {
     }
 
     // WebSocket access control.
-    let ws_url = format!("ws://{host}/ws?doc=1&token={token}");
+    let ws_url = format!("ws://{host}/ws?doc={doc}&token={token}");
     for origin in [Some("http://evil.example"), None] {
         let mut request = ws_url.clone().into_client_request().unwrap();
         if let Some(origin) = origin {
@@ -289,7 +294,7 @@ async fn browser_and_zed_stay_in_sync() {
     // Uploads need our origin and image data; the image can then be shown.
     let png = b"\x89PNG\r\n\x1a\n";
     let upload = format!(
-        "/s/{token}/upload?doc=1&name=e2e-{}.png",
+        "/s/{token}/upload?doc={doc}&name=e2e-{}.png",
         std::process::id()
     );
     let refused = post(port, &upload, "http://evil.example", png).await;
@@ -302,10 +307,15 @@ async fn browser_and_zed_stay_in_sync() {
     let body: Value = serde_json::from_str(saved.split("\r\n\r\n").nth(1).unwrap()).unwrap();
     let path = body["path"].as_str().unwrap();
     assert!(dir.join(path).is_file());
-    let shown = get(port, &format!("/s/{token}/file?doc=1&path={path}"), &host).await;
+    let shown = get(
+        port,
+        &format!("/s/{token}/file?doc={doc}&path={path}"),
+        &host,
+    )
+    .await;
     assert!(shown.contains("content-type: image/png"), "{shown}");
     assert!(shown.contains("sandbox"));
-    let outside = format!("/s/{token}/file?doc=1&path=../../etc/hostname");
+    let outside = format!("/s/{token}/file?doc={doc}&path=../../etc/hostname");
     assert!(get(port, &outside, &host).await.starts_with("HTTP/1.1 404"));
     std::fs::remove_dir_all(&dir).ok();
 

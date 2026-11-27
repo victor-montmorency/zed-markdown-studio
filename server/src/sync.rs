@@ -102,8 +102,10 @@ pub struct Hub {
 
 impl Hub {
     pub fn open(&mut self, uri: Url, text: String, version: i32) {
-        let next = self.ids.len() as DocId + 1;
-        let id = *self.ids.entry(uri.clone()).or_insert(next);
+        let id = *self
+            .ids
+            .entry(uri.clone())
+            .or_insert_with(|| stable_id(&uri));
         let text = normalize(text);
         self.broadcast(id, None, doc_message(&text, version));
         self.docs.insert(
@@ -293,6 +295,15 @@ impl Hub {
     }
 }
 
+/// An id derived from the URI (FNV-1a, 48 bits so JavaScript can hold it), so
+/// that an editor tab finds its document again after a restart.
+fn stable_id(uri: &Url) -> DocId {
+    let hash = uri.as_str().bytes().fold(0xcbf29ce484222325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+    });
+    (hash >> 16).max(1)
+}
+
 fn doc_message(text: &str, version: i32) -> ServerMessage {
     ServerMessage::Doc {
         text: text.to_owned(),
@@ -346,7 +357,8 @@ mod tests {
 
     fn client(hub: &mut Hub) -> (ClientId, UnboundedReceiver<ServerMessage>) {
         let (tx, mut rx) = unbounded_channel();
-        let id = hub.connect(1, tx);
+        let doc = hub.id_of(&uri()).unwrap();
+        let id = hub.connect(doc, tx);
         rx.try_recv().expect("hello message");
         (id, rx)
     }

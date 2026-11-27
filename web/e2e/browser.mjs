@@ -54,7 +54,10 @@ let url;
 let initialized = false;
 const history = [text];
 const shown = [];
-const server = spawn(join(repo, "target/debug/markdown-studio-lsp"));
+const server = spawn(join(repo, "target/debug/markdown-studio-lsp"), [], {
+  // Keep the saved token away from the user's own.
+  env: { ...process.env, XDG_CACHE_HOME: join(workspace, "cache") },
+});
 const send = (message) => {
   const body = JSON.stringify({ jsonrpc: "2.0", ...message });
   server.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
