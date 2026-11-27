@@ -14,6 +14,7 @@ Zed extensions can't add UI panes, so the editor runs in your browser, next to Z
 - Syntax-highlighted code blocks, LaTeX math and Mermaid diagrams
 - Local images, and pasted or dropped images saved next to your document
 - Front matter in its own panel
+- An outline of the headings (☰), a word count, and a menu to switch between the Markdown files open in Zed (click the file name)
 - Follows Zed's cursor. `Alt`+click a block to jump to it in Zed
 - Light and dark themes, following your system
 

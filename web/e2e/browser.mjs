@@ -41,6 +41,8 @@ $$
 E = mc^2
 $$
 
+## Filler section
+
 ${Array.from({ length: 40 }, (_, i) => `Filler paragraph ${i}.`).join("\n\n")}
 
 Last _line_.
@@ -204,6 +206,8 @@ async function main() {
   });
   await until("initialize", () => initialized);
   send({ method: "textDocument/didOpen", params: { textDocument: { uri: URI, languageId: "markdown", version, text } } });
+  const other = pathToFileURL(join(workspace, "notes", "other.md")).href;
+  send({ method: "textDocument/didOpen", params: { textDocument: { uri: other, languageId: "markdown", version: 0, text: "# Other file\n" } } });
   send({ id: 2, method: "workspace/executeCommand", params: { command: "markdownStudio.openEditor", arguments: [URI] } });
   await until("the editor URL", () => url);
   for (const domain of ["Runtime", "Log", "Page"]) await cdp(domain + ".enable");
@@ -219,6 +223,26 @@ async function main() {
   await shot("light");
   assert.strictEqual(text, original, "opening must not edit");
   passed("renders diagrams, math and local images without editing");
+
+  // Outline, counts and the document menu.
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1300, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await js(`localStorage.clear()`);
+  await cdp("Page.reload");
+  await until("reload", async () => (await js(`document.getElementById("status")?.textContent`)) === "Synced");
+  await until("outline", async () => (await js(`[...document.querySelectorAll("#outline a")].map((a) => a.textContent).join("|")`)) === "Demo document|Filler section");
+  assert.match(await js(`document.getElementById("counts").textContent`), /^\d+ words · \d+ min read$/);
+  await click(`[...document.querySelectorAll("#outline a")][1]`);
+  await until("the jump", () => js(`(() => { const h = [...document.querySelectorAll(".ProseMirror h2")].find((h) => h.textContent === "Filler section"); const t = h.getBoundingClientRect().top; return t > 30 && t < 120 })()`));
+  await until("the current section", () => js(`document.querySelector("#outline a[aria-current]")?.textContent === "Filler section"`));
+  assert.strictEqual(await js(`document.title`), "x.md · Markdown Studio");
+  await click(`document.getElementById("document-name")`);
+  await until("the menu", async () => (await js(`[...document.querySelectorAll("#document-menu a")].map((a) => a.textContent).join("|")`)) === "other.mdnotes/other.md|x.md");
+  await shot("outline-and-menu");
+  await js(`scrollTo(0, 0); document.activeElement.blur()`);
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await until("the menu to close", () => js(`document.getElementById("document-menu").hidden`));
+  assert.strictEqual(text, original, "none of this edits");
+  passed("outline, word count and document menu");
 
   await cursorAfter("Last ");
   await type("typed ");

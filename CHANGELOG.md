@@ -10,3 +10,4 @@ First version.
 - In Zed: code actions for tables and the table of contents, warnings for broken links and images, and completions for anchors and paths.
 - Served on `127.0.0.1` only, with token, `Host` and `Origin` checks.
 - Open editor tabs reconnect after the language server restarts.
+- Outline panel with the current section, word count and reading time, and a menu to switch between the Markdown files open in Zed.

@@ -9,15 +9,25 @@
 </head>
 <body>
   <header>
-    <strong>Markdown Studio</strong>
+    <button id="outline-toggle" type="button" aria-controls="outline" aria-expanded="false" title="Show the outline">☰</button>
+    <div id="switcher">
+      <button id="document-name" type="button" aria-haspopup="true" aria-expanded="false" title="Switch to another document open in Zed">Markdown Studio</button>
+      <div id="document-menu" hidden></div>
+    </div>
     <span id="notice" role="status"></span>
+    <span id="counts"></span>
     <span id="status" role="status">Connecting…</span>
   </header>
-  <details id="front-matter" hidden>
-    <summary>Front matter</summary>
-    <textarea aria-label="Front matter" spellcheck="false" disabled></textarea>
-  </details>
-  <main id="editor"></main>
+  <div id="layout">
+    <nav id="outline" aria-label="Outline" hidden></nav>
+    <div id="content">
+      <details id="front-matter" hidden>
+        <summary>Front matter</summary>
+        <textarea aria-label="Front matter" spellcheck="false" disabled></textarea>
+      </details>
+      <main id="editor"></main>
+    </div>
+  </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

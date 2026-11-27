@@ -75,6 +75,7 @@ impl WebServer {
             .route("/doc/{id}", get(page))
             .route("/s/{token}/{*path}", get(asset))
             .route("/s/{token}/file", get(file))
+            .route("/s/{token}/docs", get(documents))
             // Lets the page check its token before opening a WebSocket.
             .route("/s/{token}/ping", get(|| async { StatusCode::NO_CONTENT }))
             .route(
@@ -279,6 +280,36 @@ fn own_origin(headers: &HeaderMap, port: u16) -> bool {
 /// The file behind an open document.
 fn document_path(app: &App, doc: DocId) -> Option<PathBuf> {
     app.hub.lock().unwrap().uri(doc)?.to_file_path().ok()
+}
+
+/// The documents open in Zed, for the page's document menu.
+async fn documents(State(app): State<App>) -> Response {
+    let open = app.hub.lock().unwrap().documents();
+    let mut listed: Vec<serde_json::Value> = open
+        .into_iter()
+        .map(|(id, uri)| {
+            let path = uri.to_file_path().ok();
+            // Shown relative to its workspace folder, when it is in one.
+            let shown = path.as_ref().map_or_else(
+                || uri.to_string(),
+                |path| {
+                    app.roots
+                        .iter()
+                        .find_map(|root| path.strip_prefix(root).ok())
+                        .unwrap_or(path)
+                        .to_string_lossy()
+                        .into_owned()
+                },
+            );
+            let name = path
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map_or_else(|| shown.clone(), |n| n.to_string_lossy().into_owned());
+            serde_json::json!({ "id": id.to_string(), "name": name, "path": shown })
+        })
+        .collect();
+    listed.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    Json(serde_json::json!({ "documents": listed })).into_response()
 }
 
 #[derive(Deserialize)]

@@ -1,6 +1,8 @@
 import "@milkdown/crepe/theme/common/style.css";
 import "./theme.css";
 import { createEditor, stage } from "./editor";
+import { counts, outline } from "./outline";
+import { switcher } from "./switcher";
 import { connection } from "./server";
 import { coalesce, Session, type ServerMessage } from "./sync";
 
@@ -24,12 +26,26 @@ const editor = await createEditor(element("editor"), () => session?.input(), {
   onError: (message) => (notice.textContent = message),
 });
 editor.setEnabled(false);
+
+const showOutline = outline(editor.view, element("outline"), element("outline-toggle") as HTMLButtonElement);
+const showCounts = counts(editor.view, element("counts"));
+let pending = 0;
+editor.onUpdate(() => {
+  // Recounting a long document on every keystroke would slow typing.
+  clearTimeout(pending);
+  pending = window.setTimeout(() => {
+    showOutline();
+    showCounts();
+  }, 150);
+});
+const showName = switcher(element("document-name") as HTMLButtonElement, element("document-menu"), docId, token);
 session = new Session(
   {
     ...editor,
     setSource(source) {
       editor.setSource(source);
       showFrontMatter();
+      void showName();
     },
     setEnabled(enabled) {
       editor.setEnabled(enabled);

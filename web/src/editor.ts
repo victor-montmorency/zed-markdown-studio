@@ -165,6 +165,8 @@ export function stage(name: string) {
 
 export async function createEditor(root: HTMLElement, onInput: () => void, options: EditorOptions = {}) {
   let loading = false;
+  /** Called after every change of content or selection, including loads. */
+  const listeners = new Set<() => void>();
   const crepe = new Crepe({
     root,
     features: {
@@ -181,6 +183,7 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
           view: () => ({
             update: (view, previous) => {
               if (!loading && !view.state.doc.eq(previous.doc)) onInput();
+              for (const listener of listeners) listener();
             },
           }),
         }),
@@ -226,6 +229,7 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
 
   return {
     view,
+    onUpdate: (listener: () => void) => listeners.add(listener),
     getSource: () => document.update(view.state.doc),
     /** The Markdown the whole document would have if written from scratch. */
     canonical: () => codec.serialize(visibleNodes(view.state.doc)),

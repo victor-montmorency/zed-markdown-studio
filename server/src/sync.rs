@@ -160,6 +160,14 @@ impl Hub {
             .filter(|id| self.docs.contains_key(id))
     }
 
+    /// Every open document with its id.
+    pub fn documents(&self) -> Vec<(DocId, Url)> {
+        self.docs
+            .iter()
+            .map(|(&id, d)| (id, d.uri.clone()))
+            .collect()
+    }
+
     /// Every open document.
     pub fn uris(&self) -> Vec<Url> {
         self.docs.values().map(|d| d.uri.clone()).collect()

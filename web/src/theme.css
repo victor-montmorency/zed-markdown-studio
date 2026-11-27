@@ -17,8 +17,11 @@ header {
   top: 0;
   z-index: 20;
   display: flex;
+  align-items: center;
   gap: 1em;
-  padding: 0.5em 1em;
+  height: 2.5rem;
+  box-sizing: border-box;
+  padding: 0 0.75em;
   background: inherit;
   border-bottom: 1px solid light-dark(#dddddd, #333333);
 }
@@ -66,4 +69,149 @@ header {
 
 #editor .milkdown .preview svg {
   max-width: 100%;
+}
+
+header button {
+  padding: 0.25em 0.5em;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+header button:hover,
+header button[aria-expanded="true"] {
+  background: light-dark(#eeeeee, #2c2c2c);
+}
+
+#document-name {
+  font-weight: 600;
+}
+
+#switcher {
+  position: relative;
+}
+
+#document-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 18em;
+  max-width: 32em;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 0.25em;
+  background: light-dark(#ffffff, #242424);
+  border: 1px solid light-dark(#dddddd, #3a3a3a);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
+}
+
+#document-menu a {
+  display: flex;
+  flex-direction: column;
+  padding: 0.4em 0.6em;
+  border-radius: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+
+#document-menu a:hover,
+#document-menu a:focus-visible {
+  background: light-dark(#eef2ff, #2a3142);
+  outline: none;
+}
+
+#document-menu a[aria-current] {
+  font-weight: 600;
+}
+
+#document-menu small,
+#document-menu p {
+  overflow: hidden;
+  color: light-dark(#777777, #999999);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#document-menu p {
+  margin: 0.4em 0.6em 0.2em;
+  font-size: 0.85em;
+}
+
+#counts {
+  color: light-dark(#777777, #999999);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+#layout {
+  display: flex;
+  align-items: flex-start;
+}
+
+#content {
+  flex: 1;
+  min-width: 0;
+}
+
+#outline {
+  position: sticky;
+  top: 2.5rem;
+  flex: none;
+  box-sizing: border-box;
+  width: 15rem;
+  height: calc(100vh - 2.5rem);
+  overflow: auto;
+  padding: 1em 0.5em;
+  border-right: 1px solid light-dark(#eeeeee, #2c2c2c);
+}
+
+#outline[hidden] {
+  display: none;
+}
+
+#outline a {
+  display: block;
+  overflow: hidden;
+  padding: 0.3em 0.75em;
+  border-radius: 4px;
+  color: light-dark(#555555, #b0b0b0);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#outline a:hover {
+  background: light-dark(#f2f2f2, #262626);
+}
+
+#outline a[aria-current] {
+  color: light-dark(#1f4fd1, #8fb0ff);
+  font-weight: 600;
+}
+
+#outline .empty {
+  margin: 0 0.75em;
+  color: light-dark(#999999, #777777);
+}
+
+/* Headings scrolled to stay clear of the bar. */
+#editor .ProseMirror > :is(h1, h2, h3, h4, h5, h6) {
+  scroll-margin-top: 3.5rem;
+}
+
+@media (max-width: 700px) {
+  #counts {
+    display: none;
+  }
+
+  #outline {
+    position: fixed;
+    z-index: 15;
+    left: 0;
+    background: light-dark(#ffffff, #1a1a1a);
+  }
 }
