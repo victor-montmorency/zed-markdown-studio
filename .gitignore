@@ -3,5 +3,6 @@
 /extension/extension.wasm
 /web/node_modules/
 /web/dist/
+/THIRD_PARTY_LICENSES
 /skills/
 .DS_Store

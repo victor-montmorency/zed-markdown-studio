@@ -16,12 +16,45 @@ import type { EditorView } from "@milkdown/kit/prose/view";
 import { ParserState } from "@milkdown/kit/transformer";
 import { $prose } from "@milkdown/kit/utils";
 import { configureCodeBlocks, configureLists, configureUpload, imageView, previewUnlessEditing } from "./extensions";
-import { commonSubsequence, SourceDocument, type Block, type Codec } from "./source";
+import { commonSubsequence, isVisible, SourceDocument, visibleNodes, type Block, type Codec } from "./source";
 
 interface MdNode {
   type: string;
   children?: MdNode[];
   position?: { start: { offset?: number }; end: { offset?: number } };
+}
+
+/** Removes artefacts of half-typed content from serialized Markdown. */
+function tidy(markdown: string, doc: Node): string {
+  // Code, and text mentioning these, must be left exactly as written.
+  let literal = /&#x|<br/.test(doc.textContent);
+  doc.descendants((node) => void (literal ||= !!node.type.spec.code));
+  if (literal) return markdown;
+  return (
+    dropPlaceholders(markdown.split("\n"))
+      .join("\n")
+      // A space still being typed at the end of a line is not written yet.
+      .replace(/(?:&#x20;|&#x9;)+$/gm, "")
+      // Empty table cells need no placeholder.
+      .replace(/^\|.*\|$/gm, (row) => row.replace(/(?<=\|) <br \/> (?=\|)/g, "        "))
+  );
+}
+
+/**
+ * Writes an empty list item as just its marker, where that reads the same: not
+ * under a line of text (it would underline a heading) nor before its content.
+ */
+function dropPlaceholders(lines: string[]): string[] {
+  return lines.map((line, i) => {
+    const item = /^(([ \t>]*)(?:[-*+]|\d+[.)])) <br \/>$/.exec(line);
+    if (!item) return line;
+    const [, marker, indent] = item;
+    const sibling = (other = "") => other.startsWith(indent!) && /^(?:[-*+]|\d+[.)])(?: |$)/.test(other.slice(indent!.length));
+    const before = i === 0 || lines[i - 1] === "" || sibling(lines[i - 1]);
+    const next = lines[i + 1];
+    const after = next === undefined || sibling(next) || (next === "" && !/^[ \t>]/.test(lines[i + 2] ?? ""));
+    return before && after ? marker! : line;
+  });
 }
 
 function createCodec(ctx: Ctx): Codec {
@@ -63,19 +96,16 @@ function createCodec(ctx: Ctx): Codec {
         if (start === undefined || end === undefined || start < previous) return null;
         previous = end;
         const nodes: Node[] = [];
-        toDoc({ type: "root", children: [child] }).forEach((node) => {
-          if (node.type.name !== "paragraph" || node.content.size > 0) nodes.push(node);
-        });
+        nodes.push(...visibleNodes(toDoc({ type: "root", children: [child] })));
         blocks.push({ start, end, nodes });
       }
       return { blocks, definitions };
     },
 
-    serialize: (nodes) =>
-      serializer(schema.topNodeType.create(null, nodes))
-        .trimEnd()
-        // A space still being typed at the end of a line is not written yet.
-        .replace(/(?:&#x20;|&#x9;)+$/gm, ""),
+    serialize(nodes) {
+      const doc = schema.topNodeType.create(null, nodes);
+      return tidy(serializer(doc).trimEnd(), doc);
+    },
   };
   return codec;
 }
@@ -182,7 +212,7 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
   const visible = () => {
     const found: { pos: number; end: number }[] = [];
     view.state.doc.forEach((node, pos) => {
-      if (node.type.name !== "paragraph" || node.content.size > 0) found.push({ pos, end: pos + node.nodeSize });
+      if (isVisible(node)) found.push({ pos, end: pos + node.nodeSize });
     });
     return found;
   };
@@ -190,6 +220,8 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
   return {
     view,
     getSource: () => document.update(view.state.doc),
+    /** The Markdown the whole document would have if written from scratch. */
+    canonical: () => codec.serialize(visibleNodes(view.state.doc)),
     getFrontMatter: () => document.frontMatter,
     setFrontMatter(text: string) {
       document.setFrontMatter(text);

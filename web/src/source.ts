@@ -43,16 +43,14 @@ interface Segment {
 const FRONT_MATTER = /^(---\n)(?!\n)([\s\S]*?)(\n(?:---|\.\.\.)[ \t]*(?:\n+|$))/;
 /** A bullet list marker, after any indentation and quote markers. */
 const BULLET = /^([ \t>]*)([-*+]) /m;
-const BLANK_LINE = /\n[ \t]*\n/;
 
 /** Top-level nodes that stand for something in the source. */
 export function visibleNodes(doc: Node): Node[] {
-  const nodes: Node[] = [];
-  doc.forEach((node) => {
-    if (node.type.name !== "paragraph" || node.content.size > 0) nodes.push(node);
-  });
-  return nodes;
+  return doc.content.content.filter(isVisible);
 }
+
+/** Empty paragraphs stand for nothing in the source. */
+export const isVisible = (node: Node) => node.type.name !== "paragraph" || node.content.size > 0;
 
 export class SourceDocument {
   private lead = "";
@@ -133,7 +131,10 @@ export class SourceDocument {
     this.segments = [];
     let end = 0;
     let used = 0;
-    const add = (start: number, stop: number, mine: string[]) => {
+    const add = (from: number, stop: number, mine: string[]) => {
+      // A block's indentation is part of it: a fence's decides how its content reads.
+      const line = body.lastIndexOf("\n", from - 1) + 1;
+      const start = line >= end && !body.slice(line, from).trim() ? line : from;
       let gap = body.slice(end, start);
       // Space before the first segment survives even if that segment is deleted.
       if (!this.segments.length) {
@@ -198,7 +199,7 @@ export class SourceDocument {
     }
     flush(keys.length);
 
-    this.separate(result, changed);
+    this.separate(result, changed, new Map(pairs(this.segments)));
     this.segments = result;
     if (result.length && !this.tail) this.tail = "\n";
     return this.source;
@@ -245,23 +246,63 @@ export class SourceDocument {
   }
 
   private reads(source: string, keys: string[]): boolean {
-    const context = this.definitions ? `${source}\n\n${this.definitions}` : source;
-    const found = this.codec.blocks(context)?.blocks.flatMap((b) => b.nodes);
-    return (
-      !!found &&
-      found.filter((n) => n.type.name !== "paragraph" || n.content.size > 0).length === keys.length &&
-      visibleKeys(found, (n) => this.key(n)).every((k, i) => k === keys[i])
-    );
+    const found = this.nodesOf(source);
+    return found?.length === keys.length && found.every((n, i) => this.key(n) === keys[i]);
   }
 
-  /** Widens separators where a rewritten block would run into its neighbour. */
-  private separate(segments: Segment[], changed: Set<Segment>): void {
+  private blockCount(source: string): number | undefined {
+    return this.nodesOf(source)?.length;
+  }
+
+  /** The visible nodes a piece of the document reads as. */
+  private nodesOf(source: string): Node[] | undefined {
+    const context = this.definitions ? `${source}\n\n${this.definitions}` : source;
+    return this.codec.blocks(context)?.blocks.flatMap((b) => b.nodes).filter(isVisible);
+  }
+
+  /**
+   * Makes sure blocks that were rewritten, or have new neighbours, still read as
+   * separate blocks: two lists can merge, and a list can swallow indented text.
+   */
+  private separate(segments: Segment[], changed: Set<Segment>, before: Map<Segment, Segment>): void {
+    // Indices of the segments the editor shows; hidden ones lie between them.
+    const shown = segments.flatMap((s, i) => (s.keys.length ? [i] : []));
+    for (let n = 1; n < shown.length; n++) {
+      const [i, j] = [shown[n - 1]!, shown[n]!];
+      const [a, b] = [segments[i]!, segments[j]!];
+      if (!changed.has(a) && !changed.has(b) && before.get(a) === b) continue;
+
+      const keys = [...a.keys, ...b.keys];
+      const between = segments.slice(i + 1, j).map((s) => s.gap + s.src).join("");
+      const joined = (first: string, gap: string, second: string) => first + between + gap + second;
+      if (b.gap && this.reads(joined(a.src, b.gap, b.src), keys)) continue;
+
+      const canonical = b.keys.join("\n\n");
+      const seconds = [b.src, otherMarker(b.src), canonical, otherMarker(canonical)];
+      // Rewriting the first block is the last resort: indented code, say, can
+      // make the parser misread whatever follows it.
+      const firsts = [a.src, a.keys.join("\n\n")];
+      let found: [string, string] | undefined;
+      for (const first of firsts) {
+        const second = seconds.find((src) => this.reads(joined(first, "\n\n", src), keys));
+        if (second !== undefined) {
+          found = [first, second];
+          break;
+        }
+      }
+      // A block that cannot be written exactly must at least stay separate.
+      const apart = (src: string) => this.blockCount(joined(a.src, "\n\n", src)) === keys.length;
+      const [first, second] = found ?? [a.src, seconds.find(apart) ?? b.src];
+      if (first !== a.src) {
+        segments[i] = { ...a, src: first };
+        changed.add(segments[i]!);
+      }
+      segments[j] = { ...b, gap: "\n\n", src: second };
+      changed.add(segments[j]!);
+    }
+    // Hidden segments need to stay apart from what precedes them too.
     for (let i = 1; i < segments.length; i++) {
-      const [a, b] = [segments[i - 1]!, segments[i]!];
-      if ((!changed.has(a) && !changed.has(b)) || BLANK_LINE.test(b.gap)) continue;
-      if (b.gap.includes("\n") && this.reads(a.src + b.gap + b.src, [...a.keys, ...b.keys])) continue;
-      segments[i] = { ...b, gap: "\n\n" };
-      if (changed.has(b)) changed.add(segments[i]!);
+      if (!segments[i]!.gap) segments[i] = { ...segments[i]!, gap: "\n\n" };
     }
   }
 
@@ -272,8 +313,19 @@ export class SourceDocument {
   }
 }
 
-function visibleKeys(nodes: Node[], key: (n: Node) => string): string[] {
-  return nodes.filter((n) => n.type.name !== "paragraph" || n.content.size > 0).map(key);
+/** Consecutive segments that the editor shows. */
+function pairs(segments: Segment[]): [Segment, Segment][] {
+  const shown = segments.filter((s) => s.keys.length);
+  return shown.slice(1).map((s, i) => [shown[i]!, s]);
+}
+
+/** The same list written with another marker, which starts a new list. */
+function otherMarker(source: string): string {
+  const bullet = /^([-*+]) /.exec(source)?.[1];
+  if (bullet) return source.replace(/^[-*+](?= |$)/gm, bullet === "-" ? "*" : "-");
+  const delimiter = /^\d+([.)]) /.exec(source)?.[1];
+  if (delimiter) return source.replace(/^(\d+)[.)](?= |$)/gm, delimiter === "." ? "$1)" : "$1.");
+  return source;
 }
 
 /** For each item of `a`, the index in `b` it is matched with, if any. */

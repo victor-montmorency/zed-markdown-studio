@@ -193,6 +193,49 @@ describe("source preservation", () => {
     expect(editor.getSource()).toBe("- [x] done\n- [ ] next\n");
   });
 
+  /** The position just after the first text node equal to `text`. */
+  function endOf(text: string) {
+    let at = 0;
+    editor.view.state.doc.descendants((n, pos) => {
+      if (n.text === text && !at) at = pos + n.nodeSize;
+    });
+    return at;
+  }
+
+  it("keeps the indentation of a rewritten block", () => {
+    open("a\n\n  ```\n    two\n  ```\n\nb\n");
+    const { doc } = editor.view.state;
+    editor.view.dispatch(editor.view.state.tr.delete(0, doc.child(0).nodeSize));
+    expect(editor.getSource()).toBe("  ```\n    two\n  ```\n\nb\n");
+    type("two", "!");
+    const source = editor.getSource();
+    open(source);
+    expect(editor.view.state.doc.child(0).textContent).toBe("  two!");
+  });
+
+  it("keeps neighbouring lists apart", () => {
+    open("- a\n\nbetween\n\n- b\n");
+    const { doc } = editor.view.state;
+    const from = doc.child(0).nodeSize;
+    editor.view.dispatch(editor.view.state.tr.delete(from, from + doc.child(1).nodeSize));
+    expect(editor.getSource()).toBe("- a\n\n* b\n");
+  });
+
+  it("does not let a new list swallow indented code", () => {
+    open("text\n\n    code\n");
+    const { schema } = editor.view.state;
+    const item = schema.nodes.list_item!.create(null, schema.nodes.paragraph!.create(null, schema.text("item")));
+    const list = schema.nodes.bullet_list!.create(null, item);
+    editor.view.dispatch(editor.view.state.tr.replaceWith(0, editor.view.state.doc.child(0).nodeSize, list));
+    expect(editor.getSource()).toBe("- item\n\n```\ncode\n```\n");
+  });
+
+  it("writes an empty list item without a placeholder", () => {
+    open("- a\n");
+    editor.view.dispatch(editor.view.state.tr.split(endOf("a"), 2));
+    expect(editor.getSource()).toBe("- a\n-\n");
+  });
+
   it("keeps table layout where the width allows", () => {
     open(FIXTURE);
     type("Column A", "!");

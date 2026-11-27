@@ -1,4 +1,4 @@
-.PHONY: web server extension check browser-test fmt
+.PHONY: web server extension check browser-test licenses fmt
 
 web: web/node_modules
 	cd web && npm run build
@@ -24,6 +24,10 @@ check: web
 # Needs a Chromium-based browser.
 browser-test: server
 	node web/e2e/browser.mjs
+
+# Checks dependency licenses and collects their texts, as releases ship them.
+licenses: web/node_modules
+	node scripts/licenses.mjs target/THIRD_PARTY_LICENSES
 
 fmt:
 	cargo fmt --all
