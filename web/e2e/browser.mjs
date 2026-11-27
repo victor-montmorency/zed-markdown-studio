@@ -385,10 +385,37 @@ async function main() {
   await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "s", code: "KeyS", modifiers: 2, windowsVirtualKeyCode: 83 });
   await until("Ctrl+S notice", async () => (await js(`document.getElementById("notice").textContent`)).includes("Synced to Zed"));
   await click(`document.getElementById("export-toggle")`);
-  await until("export menu", () => js(`!document.getElementById("export-menu").hidden && document.querySelectorAll("#export-menu button").length === 3`));
+  await until("export menu", () => js(`!document.getElementById("export-menu").hidden && document.querySelectorAll("#export-menu button").length === 4`));
   await click(`document.getElementById("export-html")`);
   await until("export notice", async () => (await js(`document.getElementById("notice").textContent`)).includes("Exported x.html"));
   passed("workspace file browser, Ctrl+S and export menu");
+
+  // Alt+Up/Down block reordering, width/theme toggles (live Mermaid repaint), and image lightbox.
+  await cursorAfter("Filler paragraph 2.");
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowUp", code: "ArrowUp", modifiers: 1, windowsVirtualKeyCode: 38 });
+  await until("Alt+Up move", () => text.includes("Filler paragraph 0.\n\nFiller paragraph 2.\n\nFiller paragraph 1."));
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", modifiers: 1, windowsVirtualKeyCode: 40 });
+  await until("Alt+Down restore", () => text.includes("Filler paragraph 0.\n\nFiller paragraph 1.\n\nFiller paragraph 2."));
+  await click(`document.getElementById("width-toggle")`);
+  assert.ok(await js(`document.getElementById("editor").classList.contains("wide")`));
+  await click(`document.getElementById("width-toggle")`);
+  const beforeSvgId = await js(`document.querySelector(".preview svg[id^=mermaid]")?.id`);
+  // Cycle Auto -> Light -> Dark and verify Mermaid re-renders live.
+  await click(`document.getElementById("theme-toggle")`);
+  await click(`document.getElementById("theme-toggle")`);
+  assert.strictEqual(await js(`document.documentElement.dataset.theme`), "dark");
+  await until("mermaid dark repaint", async () => {
+    const nextId = await js(`document.querySelector(".preview svg[id^=mermaid]")?.id`);
+    return !!nextId && nextId !== beforeSvgId;
+  });
+  // Cycle back Dark -> Auto.
+  await click(`document.getElementById("theme-toggle")`);
+  assert.strictEqual(await js(`document.documentElement.dataset.theme ?? ""`), "");
+  await js(`document.querySelector(".ProseMirror img[alt=local]").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }))`);
+  await until("lightbox opens", () => js(`document.getElementById("lightbox")?.open === true && !!document.querySelector("#lightbox img")`));
+  await click(`document.querySelector("#lightbox .lightbox-close")`);
+  await until("lightbox closes", () => js(`document.getElementById("lightbox")?.open === false`));
+  passed("Alt+Up/Down reorder, width/theme toggles with live diagram repaint, and lightbox");
 
   await cursorAfter("Last ");
   await type("typed ");

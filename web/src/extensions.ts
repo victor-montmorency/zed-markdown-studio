@@ -14,8 +14,10 @@ import { splitListItem } from "prosemirror-schema-list";
 import type { EditorOptions } from "./editor";
 import { renderMermaid } from "./mermaid";
 
-/** Adds Mermaid diagrams to the code block previews. */
+/** Adds Mermaid diagrams to the code block previews and tracks them for live theme repaints. */
 export function configureCodeBlocks(ctx: Ctx) {
+  const live = new Map<string, { source: string; apply: (value: string | HTMLElement | null) => void }>();
+
   ctx.update(codeBlockConfig.key, (config) => ({
     ...config,
     renderPreview: (language, content, apply) => {
@@ -23,9 +25,26 @@ export function configureCodeBlocks(ctx: Ctx) {
         return config.renderPreview(language, content, apply);
       }
       // Returning nothing shows a placeholder until `apply` is called.
-      void renderMermaid(content).then(apply);
+      void renderMermaid(content).then(({ id, content: rendered }) => {
+        apply(rendered);
+        if (typeof rendered === "string") live.set(id, { source: content, apply });
+      });
     },
   }));
+
+  return (dark: boolean) => {
+    for (const [id, entry] of [...live]) {
+      if (!document.getElementById(id)) {
+        live.delete(id);
+        continue;
+      }
+      live.delete(id);
+      void renderMermaid(entry.source, dark).then(({ id: nextId, content: rendered }) => {
+        entry.apply(rendered);
+        if (typeof rendered === "string") live.set(nextId, { source: entry.source, apply: entry.apply });
+      });
+    }
+  };
 }
 
 /**
@@ -41,11 +60,69 @@ export const previewUnlessEditing = (root: HTMLElement) => (ctx: Ctx) => {
   );
 };
 
-/** Enter at the end of a done task starts a task that is not done. */
+/** Moves the current list item (within its list) or top-level block up or down. */
+export function moveBlock(view: EditorView, delta: -1 | 1): boolean {
+  const { state } = view;
+  const { $from, $to } = state.selection;
+  if ($from.depth === 0) return false;
+
+  // Prefer moving the enclosing list item when it has a sibling in that direction.
+  let containerDepth = 0;
+  for (let d = $from.depth; d >= 1; d--) {
+    const node = $from.node(d);
+    if (node.type.name === "list_item" && d - 1 >= 1) {
+      const parent = $from.node(d - 1);
+      const idx = $from.index(d - 1);
+      const sameItem = $to.depth >= d && $to.before(d) === $from.before(d);
+      if (sameItem && idx + delta >= 0 && idx + delta < parent.childCount) {
+        containerDepth = d - 1;
+        break;
+      }
+    }
+  }
+
+  const parent = containerDepth === 0 ? state.doc : $from.node(containerDepth);
+  const index = $from.index(containerDepth);
+  const target = index + delta;
+  if (target < 0 || target >= parent.childCount) return false;
+
+  // Only swap if the entire selection stays inside the same block.
+  const blockDepth = containerDepth + 1;
+  if ($to.depth < blockDepth || $to.before(blockDepth) !== $from.before(blockDepth)) return false;
+
+  const parentStart = containerDepth === 0 ? 0 : $from.start(containerDepth);
+  let posOf = (n: number) => {
+    let offset = parentStart;
+    for (let i = 0; i < n; i++) offset += parent.child(i).nodeSize;
+    return offset;
+  };
+  const firstIdx = Math.min(index, target);
+  const firstPos = posOf(firstIdx);
+  const firstNode = parent.child(firstIdx);
+  const secondNode = parent.child(firstIdx + 1);
+  const oldStart = posOf(index);
+  const relAnchor = state.selection.anchor - oldStart;
+  const relHead = state.selection.head - oldStart;
+
+  const tr = state.tr.replaceWith(firstPos, firstPos + firstNode.nodeSize + secondNode.nodeSize, [
+    secondNode,
+    firstNode,
+  ]);
+  const newStart = delta < 0 ? firstPos : firstPos + secondNode.nodeSize;
+  tr.setSelection(TextSelection.create(tr.doc, newStart + relAnchor, newStart + relHead)).scrollIntoView();
+  view.dispatch(tr);
+  return true;
+}
+
+/** Enter at the end of a done task starts an open task; Alt+Up/Down reorders blocks. */
 export function configureLists(ctx: Ctx) {
   ctx.update(editorViewOptionsCtx, (options) => ({
     ...options,
     handleKeyDown: (view, event) => {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !view.composing) {
+        if (event.key === "ArrowUp") return moveBlock(view, -1);
+        if (event.key === "ArrowDown") return moveBlock(view, 1);
+      }
       if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || view.composing) return false;
       const { $from, empty } = view.state.selection;
       if (!empty || $from.depth < 2 || $from.parentOffset !== $from.parent.content.size) return false;
@@ -444,4 +521,5 @@ export function blockDeleteButton(root: HTMLElement, view: EditorView) {
 
   view.dom.addEventListener("keydown", hide);
   root.addEventListener("dragstart", hide, true);
+  addEventListener("scroll", hide, { passive: true });
 }

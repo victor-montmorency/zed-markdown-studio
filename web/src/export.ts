@@ -150,6 +150,7 @@ export function exportMenu(
   menu: HTMLElement,
   proseMirror: HTMLElement,
   getTitle: () => string,
+  getMarkdown: () => string,
   onNotice: (message: string) => void,
 ) {
   const setOpen = (open: boolean) => {
@@ -211,6 +212,16 @@ export function exportMenu(
         await navigator.clipboard.writeText(html);
       }
       flash("Copied rich HTML");
+    } catch {
+      flash("Could not copy to clipboard");
+    }
+  });
+
+  menu.querySelector<HTMLButtonElement>("#export-copy-md")?.addEventListener("click", async () => {
+    setOpen(false);
+    try {
+      await navigator.clipboard.writeText(getMarkdown());
+      flash("Copied Markdown");
     } catch {
       flash("Could not copy to clipboard");
     }

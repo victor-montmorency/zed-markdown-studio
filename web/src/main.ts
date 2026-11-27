@@ -3,6 +3,7 @@ import "./theme.css";
 import { createEditor, stage } from "./editor";
 import { exportMenu } from "./export";
 import { jumpToAnchor } from "./extensions";
+import { lightbox } from "./lightbox";
 import { counts, outline } from "./outline";
 import { findBar } from "./search";
 import { connection } from "./server";
@@ -70,8 +71,45 @@ exportMenu(
   element("export-menu"),
   editor.view.dom,
   () => nameButton.textContent?.trim() || "document",
+  () => editor.getSource(),
   (message) => (notice.textContent = message),
 );
+lightbox(element("editor"));
+
+// Reading width toggle (Normal / Wide), persisted in localStorage.
+const WIDTH_KEY = "markdown-studio.width";
+const editorRoot = element("editor");
+const widthButton = element("width-toggle") as HTMLButtonElement;
+function applyWidth(wide: boolean, remember: boolean) {
+  editorRoot.classList.toggle("wide", wide);
+  widthButton.setAttribute("aria-pressed", String(wide));
+  widthButton.title = wide ? "Use normal reading width" : "Use wide reading width";
+  if (remember) localStorage.setItem(WIDTH_KEY, wide ? "wide" : "normal");
+}
+applyWidth(localStorage.getItem(WIDTH_KEY) === "wide", false);
+widthButton.addEventListener("click", () => applyWidth(!editorRoot.classList.contains("wide"), true));
+
+// Theme toggle (Auto / Light / Dark), persisted in localStorage.
+type ThemeMode = "auto" | "light" | "dark";
+const THEME_KEY = "markdown-studio.theme";
+const themeButton = element("theme-toggle") as HTMLButtonElement;
+const THEME_CYCLE: ThemeMode[] = ["auto", "light", "dark"];
+const THEME_LABELS: Record<ThemeMode, string> = { auto: "Auto", light: "Light", dark: "Dark" };
+function applyTheme(mode: ThemeMode, remember: boolean) {
+  if (mode === "auto") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = mode;
+  themeButton.textContent = THEME_LABELS[mode];
+  themeButton.title = `Theme: ${THEME_LABELS[mode]} (click to switch)`;
+  if (remember) localStorage.setItem(THEME_KEY, mode);
+  editor.refreshTheme();
+}
+const savedTheme = localStorage.getItem(THEME_KEY);
+let currentTheme: ThemeMode = savedTheme === "light" || savedTheme === "dark" ? savedTheme : "auto";
+applyTheme(currentTheme, false);
+themeButton.addEventListener("click", () => {
+  currentTheme = THEME_CYCLE[(THEME_CYCLE.indexOf(currentTheme) + 1) % THEME_CYCLE.length]!;
+  applyTheme(currentTheme, true);
+});
 
 let jumpedInitialHash = false;
 session = new Session(

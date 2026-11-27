@@ -5,6 +5,58 @@
   color-scheme: light dark;
 }
 
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] .milkdown {
+  --crepe-color-background: #ffffff;
+  --crepe-color-on-background: #000000;
+  --crepe-color-surface: #f7f7f7;
+  --crepe-color-surface-low: #ededed;
+  --crepe-color-on-surface: #1c1c1c;
+  --crepe-color-on-surface-variant: #4d4d4d;
+  --crepe-color-outline: #a8a8a8;
+  --crepe-color-primary: #333333;
+  --crepe-color-secondary: #cfcfcf;
+  --crepe-color-on-secondary: #000000;
+  --crepe-color-inverse: #f0f0f0;
+  --crepe-color-on-inverse: #1a1a1a;
+  --crepe-color-inline-code: #ba1a1a;
+  --crepe-color-error: #ba1a1a;
+  --crepe-color-hover: #e0e0e0;
+  --crepe-color-selected: #d5d5d5;
+  --crepe-color-inline-area: #cacaca;
+  --crepe-shadow-1: 0px 1px 3px 1px rgba(0, 0, 0, 0.15), 0px 1px 2px 0px rgba(0, 0, 0, 0.3);
+  --crepe-shadow-2: 0px 2px 6px 2px rgba(0, 0, 0, 0.15), 0px 1px 2px 0px rgba(0, 0, 0, 0.3);
+}
+
+:root[data-theme="dark"] .milkdown {
+  --crepe-color-background: #1a1a1a;
+  --crepe-color-on-background: #e6e6e6;
+  --crepe-color-surface: #121212;
+  --crepe-color-surface-low: #1c1c1c;
+  --crepe-color-on-surface: #d1d1d1;
+  --crepe-color-on-surface-variant: #a9a9a9;
+  --crepe-color-outline: #757575;
+  --crepe-color-primary: #b5b5b5;
+  --crepe-color-secondary: #4d4d4d;
+  --crepe-color-on-secondary: #d6d6d6;
+  --crepe-color-inverse: #e5e5e5;
+  --crepe-color-on-inverse: #2a2a2a;
+  --crepe-color-inline-code: #ff6666;
+  --crepe-color-error: #ff6666;
+  --crepe-color-hover: #232323;
+  --crepe-color-selected: #2f2f2f;
+  --crepe-color-inline-area: #2b2b2b;
+  --crepe-shadow-1: 0px 1px 2px 0px rgba(255, 255, 255, 0.3), 0px 1px 3px 1px rgba(255, 255, 255, 0.15);
+  --crepe-shadow-2: 0px 1px 2px 0px rgba(255, 255, 255, 0.3), 0px 2px 6px 2px rgba(255, 255, 255, 0.15);
+}
+
 body {
   margin: 0;
   background: light-dark(#ffffff, #1a1a1a);
@@ -35,6 +87,11 @@ header {
 #editor {
   max-width: 920px;
   margin: 0 auto;
+  transition: max-width 0.15s ease;
+}
+
+#editor.wide {
+  max-width: 1400px;
 }
 
 #editor .milkdown .ProseMirror {
@@ -60,6 +117,7 @@ header {
 
 #editor .milkdown img {
   max-width: 100%;
+  cursor: zoom-in;
 }
 
 #editor .milkdown .diagram-error {
@@ -69,6 +127,59 @@ header {
 
 #editor .milkdown .preview svg {
   max-width: 100%;
+  cursor: zoom-in;
+}
+
+/* Full-screen lightbox for images and diagrams. */
+#lightbox {
+  max-width: 92vw;
+  max-height: 92vh;
+  padding: 1rem 1.25rem;
+  border: 1px solid light-dark(#dddddd, #3a3a3a);
+  border-radius: 10px;
+  background: light-dark(#ffffff, #1e1e1e);
+  color: inherit;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 45%);
+}
+
+#lightbox::backdrop {
+  background: rgb(0 0 0 / 70%);
+}
+
+#lightbox .lightbox-close {
+  position: sticky;
+  top: 0;
+  float: right;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 6px;
+  background: light-dark(#f2f2f2, #2c2c2c);
+  color: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#lightbox .lightbox-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  clear: both;
+  padding-top: 0.5rem;
+}
+
+#lightbox .lightbox-stage img {
+  max-width: 86vw;
+  max-height: 80vh;
+  object-fit: contain;
+}
+
+#lightbox .lightbox-caption {
+  margin: 0.6rem 0 0;
+  text-align: center;
+  font-size: 0.9em;
+  color: light-dark(#666666, #aaaaaa);
 }
 
 header button {
@@ -82,7 +193,8 @@ header button {
 }
 
 header button:hover,
-header button[aria-expanded="true"] {
+header button[aria-expanded="true"],
+header button[aria-pressed="true"] {
   background: light-dark(#eeeeee, #2c2c2c);
 }
 
@@ -137,8 +249,10 @@ header button[aria-expanded="true"] {
 
 #document-menu a:hover,
 #document-menu a:focus-visible,
+#document-menu a.active,
 #document-menu button.workspace-file:hover,
 #document-menu button.workspace-file:focus-visible,
+#document-menu button.workspace-file.active,
 #export-menu button:hover,
 #export-menu button:focus-visible {
   background: light-dark(#eef2ff, #2a3142);

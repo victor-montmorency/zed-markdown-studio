@@ -1,7 +1,8 @@
+import { TextSelection } from "@milkdown/kit/prose/state";
 import { describe, expect, it } from "vitest";
 import { createEditor } from "../src/editor";
 import { buildCleanHtml, standaloneHtml } from "../src/export";
-import { headingSlug } from "../src/extensions";
+import { headingSlug, moveBlock } from "../src/extensions";
 import { findMatches } from "../src/search";
 
 describe("headingSlug", () => {
@@ -62,5 +63,49 @@ describe("export helpers", () => {
     const html = standaloneHtml("A <B> & C", clean);
     expect(html).toContain("<title>A &lt;B&gt; &amp; C</title>");
     expect(html).toContain("@media print");
+  });
+});
+
+describe("moveBlock", () => {
+  it("moves paragraphs and list items up and down while keeping cursor offset", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const editor = await createEditor(root, () => {});
+    editor.setSource("First\n\nSecond\n\nThird\n");
+
+    const { view } = editor;
+    const posOf = (needle: string) => {
+      let found = -1;
+      view.state.doc.descendants((node, pos) => {
+        if (found < 0 && node.isText && node.text?.includes(needle)) {
+          found = pos + node.text.indexOf(needle);
+        }
+      });
+      return found;
+    };
+
+    // Place cursor inside "Second" and move it up above "First".
+    const atSecond = posOf("cond");
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, atSecond)));
+    expect(moveBlock(view, -1)).toBe(true);
+    expect(editor.getSource()).toBe("Second\n\nFirst\n\nThird\n");
+    expect(view.state.doc.textBetween(view.state.selection.from, view.state.selection.from + 4)).toBe("cond");
+
+    // Move "Second" back down twice to the bottom.
+    expect(moveBlock(view, 1)).toBe(true);
+    expect(moveBlock(view, 1)).toBe(true);
+    expect(editor.getSource()).toBe("First\n\nThird\n\nSecond\n");
+    // Already at bottom: cannot move further down.
+    expect(moveBlock(view, 1)).toBe(false);
+
+    // Move a list item within its list.
+    editor.setSource("- alpha\n- beta\n- gamma\n");
+    const atBeta = posOf("eta");
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, atBeta)));
+    expect(moveBlock(view, -1)).toBe(true);
+    expect(editor.getSource()).toBe("- beta\n- alpha\n- gamma\n");
+
+    await editor.destroy();
+    root.remove();
   });
 });

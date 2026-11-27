@@ -29,6 +29,7 @@ import {
   tableView,
   workingLinks,
 } from "./extensions";
+import { isDarkTheme } from "./mermaid";
 import { searchPlugin } from "./search";
 import { commonSubsequence, isVisible, SourceDocument, visibleNodes, type Block, type Codec } from "./source";
 
@@ -205,8 +206,11 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
         }),
     ),
   );
+  let repaintMermaid: ((dark: boolean) => void) | undefined;
   crepe.editor
-    .config((ctx) => configureCodeBlocks(ctx))
+    .config((ctx) => {
+      repaintMermaid = configureCodeBlocks(ctx);
+    })
     .config((ctx) => configureLists(ctx))
     .config((ctx) => configureTableDrag(ctx))
     .config((ctx) => configureUpload(ctx, options))
@@ -218,15 +222,19 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
   await crepe.create();
   stage("editor created");
 
-  // Code blocks follow the system theme, like the rest of the page.
-  const dark = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
-  const paint = () => {
-    crepe.editor.action(setCodeMirrorTheme(dark?.matches ? oneDark : []));
+  // Code blocks and Mermaid diagrams follow the active theme (manual or system).
+  const darkMedia = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+  let paintedDark: boolean | null = null;
+  const paint = (dark = isDarkTheme()) => {
+    const changed = paintedDark !== null && paintedDark !== dark;
+    paintedDark = dark;
+    crepe.editor.action(setCodeMirrorTheme(dark ? oneDark : []));
     // Changing the theme copies the settings, so this must follow it.
     crepe.editor.action(previewUnlessEditing(root));
+    if (changed) repaintMermaid?.(dark);
   };
   paint();
-  dark?.addEventListener("change", paint);
+  darkMedia?.addEventListener("change", () => paint());
 
   const codec = crepe.editor.action(createCodec);
   const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
@@ -295,6 +303,7 @@ export async function createEditor(root: HTMLElement, onInput: () => void, optio
       // The view reads the flag on its next update.
       view.setProps({});
     },
+    refreshTheme: () => paint(),
     composing: () => view.composing,
     destroy: () => crepe.destroy(),
   };

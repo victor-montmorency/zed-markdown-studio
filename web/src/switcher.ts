@@ -137,21 +137,52 @@ export function switcher(
     const list = document.createElement("div");
 
     let filter: HTMLInputElement | null = null;
+    let activeIdx = -1;
+    const focusables = () => [...list.querySelectorAll<HTMLElement>("a, button.workspace-file")];
+    const markActive = (idx: number) => {
+      const items = focusables();
+      activeIdx = items.length ? ((idx % items.length) + items.length) % items.length : -1;
+      items.forEach((el, i) => {
+        el.classList.toggle("active", i === activeIdx);
+        if (i === activeIdx) el.scrollIntoView({ block: "nearest" });
+      });
+    };
+
     if (openDocs.length + workspaceFiles.length > 4 || workspaceFiles.length > 0) {
       filter = document.createElement("input");
       filter.type = "search";
       filter.className = "menu-filter";
       filter.placeholder = "Filter Markdown files…";
       filter.setAttribute("aria-label", "Filter Markdown files");
-      filter.addEventListener("input", () => renderEntries(list, openDocs, workspaceFiles, filter!.value));
+      filter.addEventListener("input", () => {
+        renderEntries(list, openDocs, workspaceFiles, filter!.value);
+        markActive(0);
+      });
+      filter.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          markActive(activeIdx + 1);
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          markActive(activeIdx - 1);
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          const items = focusables();
+          const chosen = items[activeIdx] ?? items[0];
+          chosen?.click();
+        }
+      });
       menu.append(filter);
     }
 
     menu.append(list);
     renderEntries(list, openDocs, workspaceFiles, "");
 
-    if (filter) filter.focus();
-    else menu.querySelector<HTMLElement>("a:not([aria-current]), button.workspace-file")?.focus();
+    if (filter) {
+      filter.focus();
+    } else {
+      menu.querySelector<HTMLElement>("a:not([aria-current]), button.workspace-file")?.focus();
+    }
   }
 
   button.addEventListener("click", () => (menu.hidden ? void open() : setOpen(false)));
