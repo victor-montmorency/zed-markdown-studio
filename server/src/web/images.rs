@@ -5,6 +5,8 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::paths::locate;
+
 /// Larger uploads are refused.
 pub const MAX_UPLOAD: usize = 20 * 1024 * 1024;
 
@@ -44,11 +46,7 @@ fn sniff(data: &[u8]) -> Option<&'static str> {
 pub fn resolve(document: &Path, roots: &[PathBuf], link: &str) -> Option<PathBuf> {
     let directory = document.parent()?;
     let root = roots.iter().find(|root| document.starts_with(root));
-    let target = match link.strip_prefix('/') {
-        Some(rest) => root.map_or(directory, PathBuf::as_path).join(rest),
-        None => directory.join(link),
-    };
-    let target = target.canonicalize().ok()?;
+    let target = locate(document, roots, link)?.canonicalize().ok()?;
     let allowed = [Some(directory), root.map(PathBuf::as_path)]
         .into_iter()
         .flatten()

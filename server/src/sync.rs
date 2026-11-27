@@ -158,6 +158,17 @@ impl Hub {
             .filter(|id| self.docs.contains_key(id))
     }
 
+    /// Every open document.
+    pub fn uris(&self) -> Vec<Url> {
+        self.docs.values().map(|d| d.uri.clone()).collect()
+    }
+
+    /// The content of an open document and its version.
+    pub fn content(&self, uri: &Url) -> Option<(&str, i32)> {
+        let doc = self.docs.get(self.ids.get(uri)?)?;
+        Some((&doc.text, doc.version))
+    }
+
     /// The most recently opened or edited document.
     pub fn active(&self) -> Option<DocId> {
         self.active

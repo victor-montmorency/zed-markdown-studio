@@ -1,31 +1,41 @@
-//! The language server side: tracks Zed's buffers and offers the code action
-//! that opens the browser editor.
+//! The language server side: tracks Zed's buffers, opens the browser editor and
+//! offers the editing tools.
 //!
 //! Messages are handled one at a time (see `main`) so that document changes
 //! keep their order. No handler may therefore wait for a request to the client.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer};
 
+use crate::actions::{self, Change};
+use crate::completion::{self, Kind};
 use crate::config::Config;
+use crate::diagnostics;
+use crate::document::{byte_offset, position, utf16_offset};
 use crate::sync::Hub;
 use crate::web::WebServer;
 
 const CMD_OPEN_EDITOR: &str = "markdownStudio.openEditor";
 const OPEN_EDITOR_TITLE: &str = "Markdown Studio: Open editor in browser";
 
+type Roots = Arc<Mutex<Arc<[PathBuf]>>>;
+
 pub struct Backend {
     client: Client,
     hub: Arc<Mutex<Hub>>,
     config: Arc<Mutex<Config>>,
     /// The workspace folders open in Zed.
-    roots: Mutex<Arc<[PathBuf]>>,
+    roots: Roots,
+    /// Documents whose diagnostics are out of date.
+    check: UnboundedSender<Url>,
     /// Started on first use.
     web: Arc<tokio::sync::Mutex<Option<WebServer>>>,
     opened_on_start: AtomicBool,
@@ -33,11 +43,23 @@ pub struct Backend {
 
 impl Backend {
     pub fn new(client: Client) -> Self {
+        let hub = Arc::<Mutex<Hub>>::default();
+        let config = Arc::<Mutex<Config>>::default();
+        let roots = Arc::new(Mutex::new(Arc::<[PathBuf]>::from([])));
+        let (check, queue) = unbounded_channel();
+        tokio::spawn(publish_diagnostics(
+            client.clone(),
+            hub.clone(),
+            config.clone(),
+            roots.clone(),
+            queue,
+        ));
         Self {
             client,
-            hub: Arc::default(),
-            config: Arc::default(),
-            roots: Mutex::new(Arc::from([])),
+            hub,
+            config,
+            roots,
+            check,
             web: Arc::default(),
             opened_on_start: AtomicBool::new(false),
         }
@@ -87,6 +109,77 @@ impl Backend {
     }
 }
 
+/// Checks documents one at a time, in the background, so that the newest
+/// diagnostics are always published last.
+async fn publish_diagnostics(
+    client: Client,
+    hub: Arc<Mutex<Hub>>,
+    config: Arc<Mutex<Config>>,
+    roots: Roots,
+    mut queue: UnboundedReceiver<Url>,
+) {
+    while let Some(first) = queue.recv().await {
+        // A burst of typing needs one check per document.
+        let mut due = HashSet::from([first]);
+        while let Ok(uri) = queue.try_recv() {
+            due.insert(uri);
+        }
+        for uri in due {
+            let open = hub
+                .lock()
+                .unwrap()
+                .content(&uri)
+                .map(|(text, version)| (text.to_owned(), version));
+            let (problems, version) = match open {
+                Some((text, version)) => {
+                    let enabled = config.lock().unwrap().diagnostics.clone();
+                    let path = uri.to_file_path().ok();
+                    let roots = roots.lock().unwrap().clone();
+                    let found = diagnostics::check(&text, path.as_deref(), &roots, &enabled);
+                    let found = found
+                        .into_iter()
+                        .map(|p| Diagnostic {
+                            range: lsp_range(&text, p.range),
+                            severity: Some(DiagnosticSeverity::WARNING),
+                            source: Some("Markdown Studio".into()),
+                            message: p.message,
+                            ..Default::default()
+                        })
+                        .collect();
+                    (found, Some(version))
+                }
+                // Closing a document clears its warnings.
+                None => (Vec::new(), None),
+            };
+            client.publish_diagnostics(uri, problems, version).await;
+        }
+    }
+}
+
+fn lsp_range(text: &str, bytes: std::ops::Range<usize>) -> Range {
+    Range::new(position(text, bytes.start), position(text, bytes.end))
+}
+
+/// The byte offset of an LSP position.
+fn byte_at(text: &str, at: Position) -> usize {
+    byte_offset(text, utf16_offset(text, at)).unwrap_or(text.len())
+}
+
+fn edit_action(uri: &Url, text: &str, title: &str, change: Change) -> CodeActionOrCommand {
+    let edit = TextEdit {
+        range: lsp_range(text, change.range),
+        new_text: change.text,
+    };
+    CodeActionOrCommand::CodeAction(CodeAction {
+        title: format!("Markdown Studio: {title}"),
+        edit: Some(WorkspaceEdit {
+            changes: Some(HashMap::from([(uri.clone(), vec![edit])])),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
 #[tower_lsp::async_trait]
 impl LanguageServer for Backend {
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
@@ -101,10 +194,19 @@ impl LanguageServer for Backend {
         }
         Ok(InitializeResult {
             capabilities: ServerCapabilities {
-                text_document_sync: Some(TextDocumentSyncCapability::Kind(
-                    TextDocumentSyncKind::FULL,
+                text_document_sync: Some(TextDocumentSyncCapability::Options(
+                    TextDocumentSyncOptions {
+                        open_close: Some(true),
+                        change: Some(TextDocumentSyncKind::FULL),
+                        save: Some(TextDocumentSyncSaveOptions::Supported(true)),
+                        ..Default::default()
+                    },
                 )),
                 code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
+                completion_provider: Some(CompletionOptions {
+                    trigger_characters: Some(["(", "#", "/"].map(String::from).to_vec()),
+                    ..Default::default()
+                }),
                 // Asked for on every cursor move, which is how we follow it.
                 document_highlight_provider: Some(OneOf::Left(true)),
                 execute_command_provider: Some(ExecuteCommandOptions {
@@ -126,12 +228,16 @@ impl LanguageServer for Backend {
 
     async fn did_change_configuration(&self, params: DidChangeConfigurationParams) {
         self.configure(params.settings);
+        for uri in self.hub.lock().unwrap().uris() {
+            self.check.send(uri).ok();
+        }
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
         let d = params.text_document;
         let uri = d.uri.clone();
         self.hub.lock().unwrap().open(d.uri, d.text, d.version);
+        self.check.send(uri.clone()).ok();
         let open_on_start = self.config.lock().unwrap().preview.open_on_start;
         if open_on_start && !self.opened_on_start.swap(true, Ordering::Relaxed) {
             self.open_editor(uri);
@@ -146,11 +252,18 @@ impl LanguageServer for Backend {
                 .lock()
                 .unwrap()
                 .change(&doc.uri, change.text, doc.version);
+            self.check.send(doc.uri).ok();
         }
+    }
+
+    async fn did_save(&self, params: DidSaveTextDocumentParams) {
+        // Files may have appeared or moved since the last change.
+        self.check.send(params.text_document.uri).ok();
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         self.hub.lock().unwrap().close(&params.text_document.uri);
+        self.check.send(params.text_document.uri).ok();
     }
 
     async fn document_highlight(
@@ -168,15 +281,71 @@ impl LanguageServer for Backend {
     }
 
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
-        Ok(Some(vec![CodeActionOrCommand::CodeAction(CodeAction {
+        let uri = params.text_document.uri;
+        let mut offered = vec![CodeActionOrCommand::CodeAction(CodeAction {
             title: OPEN_EDITOR_TITLE.into(),
             command: Some(Command {
                 title: OPEN_EDITOR_TITLE.into(),
                 command: CMD_OPEN_EDITOR.into(),
-                arguments: Some(vec![json!(params.text_document.uri)]),
+                arguments: Some(vec![json!(uri)]),
             }),
             ..Default::default()
-        })]))
+        })];
+        if let Some((text, _)) = self.hub.lock().unwrap().content(&uri) {
+            let at = byte_at(text, params.range.start);
+            let changes = [
+                ("Format table", actions::format_table(text, at)),
+                ("Insert table of contents", actions::insert_toc(text, at)),
+                ("Update table of contents", actions::update_toc(text)),
+            ];
+            for (title, change) in changes {
+                if let Some(change) = change {
+                    offered.push(edit_action(&uri, text, title, change));
+                }
+            }
+        }
+        Ok(Some(offered))
+    }
+
+    async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
+        let at = params.text_document_position;
+        let uri = at.text_document.uri;
+        let Some(text) = self
+            .hub
+            .lock()
+            .unwrap()
+            .content(&uri)
+            .map(|(text, _)| text.to_owned())
+        else {
+            return Ok(None);
+        };
+        let cursor = byte_at(&text, at.position);
+        let path = uri.to_file_path().ok();
+        let roots = self.roots.lock().unwrap().clone();
+        let Some(found) = completion::complete(&text, cursor, path.as_deref(), &roots) else {
+            return Ok(None);
+        };
+        let range = lsp_range(&text, found.start..cursor);
+        let items = found
+            .items
+            .into_iter()
+            .map(|item| CompletionItem {
+                label: item.label,
+                detail: item.detail,
+                kind: Some(match item.kind {
+                    Kind::Heading => CompletionItemKind::REFERENCE,
+                    Kind::Folder => CompletionItemKind::FOLDER,
+                    Kind::File => CompletionItemKind::FILE,
+                }),
+                sort_text: Some(item.order),
+                text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+                    range,
+                    new_text: item.insert,
+                })),
+                ..Default::default()
+            })
+            .collect();
+        Ok(Some(CompletionResponse::Array(items)))
     }
 
     async fn execute_command(&self, params: ExecuteCommandParams) -> Result<Option<Value>> {

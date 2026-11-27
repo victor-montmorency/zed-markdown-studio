@@ -7,6 +7,25 @@ use serde_json::Value;
 #[serde(default)]
 pub struct Config {
     pub preview: Preview,
+    pub diagnostics: Diagnostics,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Diagnostics {
+    /// Warn about links to missing files and headings.
+    pub links: bool,
+    /// Warn about missing images.
+    pub images: bool,
+}
+
+impl Default for Diagnostics {
+    fn default() -> Self {
+        Self {
+            links: true,
+            images: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

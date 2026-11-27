@@ -1,9 +1,14 @@
 //! markdown-studio-lsp: the language server and local web server behind the
 //! Markdown Studio extension.
 
+mod actions;
+mod analysis;
+mod completion;
 mod config;
+mod diagnostics;
 mod document;
 mod lsp;
+mod paths;
 mod sync;
 mod web;
 mod zed;

@@ -235,6 +235,39 @@ async fn browser_and_zed_stay_in_sync() {
     assert_eq!(reply["type"], "resync");
     assert_eq!(reply["applied"], false);
 
+    // Editing tools.
+    zed.change(uri, "[x](#nope)\n\n|a|\n|-|\n", 3).await;
+    let found = zed
+        .expect(|m| m["method"] == "textDocument/publishDiagnostics" && m["params"]["version"] == 3)
+        .await;
+    assert_eq!(
+        found["params"]["diagnostics"][0]["message"],
+        "No heading matches #nope"
+    );
+    zed.send(
+        json!({"id": 4, "method": "textDocument/codeAction", "params": {
+            "textDocument": {"uri": uri}, "context": {"diagnostics": []},
+            "range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 0}}
+        }}),
+    )
+    .await;
+    let actions = zed.expect(|m| m["id"] == 4).await;
+    assert_eq!(
+        actions["result"][1]["title"],
+        "Markdown Studio: Format table"
+    );
+    zed.send(
+        json!({"id": 5, "method": "textDocument/completion", "params": {
+            "textDocument": {"uri": uri}, "position": {"line": 0, "character": 4}
+        }}),
+    )
+    .await;
+    let completions = zed.expect(|m| m["id"] == 5).await;
+    assert!(completions["result"].is_array(), "{completions}");
+    assert_eq!(browser_receives!()["version"], 3);
+    zed.change(uri, "# Hi 😀?\n", 4).await;
+    assert_eq!(browser_receives!()["version"], 4);
+
     // Cursor follow, both ways.
     zed.send(
         json!({"id": 3, "method": "textDocument/documentHighlight", "params": {
