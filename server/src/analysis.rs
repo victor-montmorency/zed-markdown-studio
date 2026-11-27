@@ -11,6 +11,8 @@ pub struct Heading {
     pub text: String,
     /// The anchor GitHub gives this heading.
     pub slug: String,
+    /// Byte range of the heading in the document.
+    pub range: Range<usize>,
 }
 
 #[derive(Debug)]
@@ -36,6 +38,10 @@ impl Outline {
     pub fn has_anchor(&self, anchor: &str) -> bool {
         self.headings.iter().any(|h| h.slug == anchor)
             || self.html_anchors.iter().any(|a| a == anchor)
+    }
+
+    pub fn find_heading(&self, anchor: &str) -> Option<&Heading> {
+        self.headings.iter().find(|h| h.slug == anchor)
     }
 }
 
@@ -77,16 +83,16 @@ fn html_anchors(html: &str, found: &mut Vec<String>) {
 
 pub fn outline(text: &str) -> Outline {
     let mut outline = Outline::default();
-    let mut heading: Option<(usize, String)> = None;
+    let mut heading: Option<(usize, String, Range<usize>)> = None;
     let mut used: HashMap<String, usize> = HashMap::new();
 
     for (event, range) in Parser::new_ext(text, options()).into_offset_iter() {
         match event {
             Event::Start(Tag::Heading { level, .. }) => {
-                heading = Some((level as usize, String::new()));
+                heading = Some((level as usize, String::new(), range));
             }
             Event::End(TagEnd::Heading(_)) => {
-                if let Some((level, text)) = heading.take() {
+                if let Some((level, text, heading_range)) = heading.take() {
                     let base = slug(text.trim());
                     // A repeated heading gets a numbered anchor.
                     let seen = used.entry(base.clone()).or_default();
@@ -99,16 +105,17 @@ pub fn outline(text: &str) -> Outline {
                         level,
                         text: text.trim().to_owned(),
                         slug,
+                        range: heading_range,
                     });
                 }
             }
             Event::Text(t) | Event::Code(t) | Event::InlineMath(t) => {
-                if let Some((_, text)) = &mut heading {
+                if let Some((_, text, _)) = &mut heading {
                     text.push_str(&t);
                 }
             }
             Event::SoftBreak | Event::HardBreak => {
-                if let Some((_, text)) = &mut heading {
+                if let Some((_, text, _)) = &mut heading {
                     text.push(' ');
                 }
             }

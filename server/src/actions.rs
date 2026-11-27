@@ -128,6 +128,30 @@ pub fn format_table(text: &str, at: usize) -> Option<Change> {
         let line = text[..t.start].rfind('\n').map_or(0, |i| i + 1);
         (line..t.end).contains(&at)
     })?;
+    format_table_range(text, table)
+}
+
+/// Formats all tables and refreshes an existing table of contents, leaving
+/// everything else in the document byte-for-byte untouched.
+pub fn format_document(text: &str) -> Vec<Change> {
+    let mut changes: Vec<Change> = outline(text)
+        .tables
+        .into_iter()
+        .filter_map(|table| format_table_range(text, table))
+        .collect();
+    if let Some(toc) = update_toc(text) {
+        let overlaps = changes
+            .iter()
+            .any(|c| c.range.start < toc.range.end && toc.range.start < c.range.end);
+        if !overlaps {
+            changes.push(toc);
+        }
+    }
+    changes.sort_by_key(|c| c.range.start);
+    changes
+}
+
+fn format_table_range(text: &str, table: Range<usize>) -> Option<Change> {
     let first = text[..table.start].rfind('\n').map_or(0, |i| i + 1);
     let end = first + text[first..table.end].trim_end().len();
 
@@ -260,5 +284,20 @@ mod tests {
             apply(text, format_table(text, 3).unwrap()),
             "- | a   |\n  | --- |\n"
         );
+    }
+
+    #[test]
+    fn formats_all_tables_and_toc() {
+        let text = "# T\n\n<!-- toc -->\n<!-- tocstop -->\n\n## A\n\n|x|y|\n|-|-|\n|1|2|\n\n## B\n\n|aa|bb|\n|--|--|\n|3|4|\n";
+        let changes = format_document(text);
+        assert_eq!(changes.len(), 3);
+        let mut out = text.to_owned();
+        for change in changes.into_iter().rev() {
+            out.replace_range(change.range, &change.text);
+        }
+        assert!(out.contains("- [A](#a)\n- [B](#b)"));
+        assert!(out.contains("| x   | y   |"));
+        assert!(out.contains("| aa  | bb  |"));
+        assert!(format_document(&out).is_empty());
     }
 }

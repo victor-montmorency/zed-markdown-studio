@@ -20,6 +20,7 @@ use crate::completion::{self, Kind};
 use crate::config::Config;
 use crate::diagnostics;
 use crate::document::{byte_offset, position, utf16_offset};
+use crate::navigation;
 use crate::sync::Hub;
 use crate::web::WebServer;
 
@@ -207,6 +208,10 @@ impl LanguageServer for Backend {
                     trigger_characters: Some(["(", "#", "/"].map(String::from).to_vec()),
                     ..Default::default()
                 }),
+                definition_provider: Some(OneOf::Left(true)),
+                document_symbol_provider: Some(OneOf::Left(true)),
+                hover_provider: Some(HoverProviderCapability::Simple(true)),
+                document_formatting_provider: Some(OneOf::Left(true)),
                 // Asked for on every cursor move, which is how we follow it.
                 document_highlight_provider: Some(OneOf::Left(true)),
                 execute_command_provider: Some(ExecuteCommandOptions {
@@ -346,6 +351,97 @@ impl LanguageServer for Backend {
             })
             .collect();
         Ok(Some(CompletionResponse::Array(items)))
+    }
+
+    async fn document_symbol(
+        &self,
+        params: DocumentSymbolParams,
+    ) -> Result<Option<DocumentSymbolResponse>> {
+        let Some(text) = self
+            .hub
+            .lock()
+            .unwrap()
+            .content(&params.text_document.uri)
+            .map(|(text, _)| text.to_owned())
+        else {
+            return Ok(None);
+        };
+        Ok(Some(DocumentSymbolResponse::Nested(
+            navigation::document_symbols(&text),
+        )))
+    }
+
+    async fn goto_definition(
+        &self,
+        params: GotoDefinitionParams,
+    ) -> Result<Option<GotoDefinitionResponse>> {
+        let at = params.text_document_position_params;
+        let uri = at.text_document.uri;
+        let Some(text) = self
+            .hub
+            .lock()
+            .unwrap()
+            .content(&uri)
+            .map(|(text, _)| text.to_owned())
+        else {
+            return Ok(None);
+        };
+        let cursor = byte_at(&text, at.position);
+        let path = uri.to_file_path().ok();
+        let roots = self.roots.lock().unwrap().clone();
+        Ok(
+            navigation::goto_definition(&text, cursor, &uri, path.as_deref(), &roots)
+                .map(GotoDefinitionResponse::Scalar),
+        )
+    }
+
+    async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
+        let at = params.text_document_position_params;
+        let uri = at.text_document.uri;
+        let Some(text) = self
+            .hub
+            .lock()
+            .unwrap()
+            .content(&uri)
+            .map(|(text, _)| text.to_owned())
+        else {
+            return Ok(None);
+        };
+        let cursor = byte_at(&text, at.position);
+        let path = uri.to_file_path().ok();
+        let roots = self.roots.lock().unwrap().clone();
+        Ok(
+            navigation::hover(&text, cursor, path.as_deref(), &roots).map(|(markdown, range)| {
+                Hover {
+                    contents: HoverContents::Markup(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: markdown,
+                    }),
+                    range: Some(lsp_range(&text, range)),
+                }
+            }),
+        )
+    }
+
+    async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
+        let uri = params.text_document.uri;
+        let Some(text) = self
+            .hub
+            .lock()
+            .unwrap()
+            .content(&uri)
+            .map(|(text, _)| text.to_owned())
+        else {
+            return Ok(None);
+        };
+        let edits: Vec<TextEdit> = actions::format_document(&text)
+            .into_iter()
+            .map(|change| TextEdit {
+                range: lsp_range(&text, change.range),
+                new_text: change.text,
+            })
+            .collect();
+        Ok(Some(edits))
     }
 
     async fn execute_command(&self, params: ExecuteCommandParams) -> Result<Option<Value>> {

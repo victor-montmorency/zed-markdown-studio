@@ -8,6 +8,7 @@ mod config;
 mod diagnostics;
 mod document;
 mod lsp;
+mod navigation;
 mod paths;
 mod sync;
 mod web;
