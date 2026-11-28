@@ -85,8 +85,10 @@ function applyTableOps(
       tr.delete(op.pos, op.pos + op.size);
     }
   }
-  const focusPos = Math.min(ops[ops.length - 1]!.pos + 2, tr.doc.content.size - 1);
-  if (focusPos >= 0) {
+  const dstOrigPos = ops[ops.length - 1]!.pos;
+  const mappedDstPos = tr.mapping.map(dstOrigPos, -1);
+  const focusPos = Math.max(0, Math.min(mappedDstPos + 2, tr.doc.content.size - 1));
+  if (focusPos >= 0 && tr.doc.content.size > 0) {
     tr.setSelection(TextSelection.near(tr.doc.resolve(focusPos)));
   }
   view.dispatch(tr.scrollIntoView());
@@ -305,6 +307,7 @@ function hideSourcePreview(tableBlock: Element) {
   const preview = tableBlock.querySelector<HTMLElement>(".drag-preview");
   if (preview) {
     preview.dataset.show = "false";
+    preview.style.visibility = "";
     const tbody = preview.querySelector("tbody");
     if (tbody) tbody.replaceChildren();
   }
@@ -317,6 +320,7 @@ function hideSourcePreview(tableBlock: Element) {
 interface ActiveDrag {
   kind: "row" | "col" | "cell";
   srcTableEl: Element;
+  srcCellEl?: HTMLTableCellElement;
   srcTablePos: number;
   srcRow: number;
   srcCol: number;
@@ -332,6 +336,27 @@ function elementUnderPointer(event: DragEvent): Element | null {
     return el;
   }
   return event.target instanceof Element ? event.target : null;
+}
+
+/** Finds the cell under the pointer, falling back to the nearest cell inside a hovered table block. */
+function cellUnderPointer(event: DragEvent, element: Element | null): HTMLTableCellElement | null {
+  const direct = element?.closest("tbody.content-dom td, tbody.content-dom th");
+  if (direct instanceof HTMLTableCellElement) return direct;
+  const tableBlock = element?.closest(".milkdown-table-block");
+  if (!tableBlock) return null;
+  let best: HTMLTableCellElement | null = null;
+  let bestDist = Infinity;
+  for (const cell of tableBlock.querySelectorAll<HTMLTableCellElement>("tbody.content-dom td, tbody.content-dom th")) {
+    const r = cell.getBoundingClientRect();
+    const dx = Math.max(r.left - event.clientX, 0, event.clientX - r.right);
+    const dy = Math.max(r.top - event.clientY, 0, event.clientY - r.bottom);
+    const dist = Math.hypot(dx, dy);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = cell;
+    }
+  }
+  return bestDist <= 16 ? best : null;
 }
 
 /**
@@ -362,6 +387,7 @@ export function enableTableDrag(root: HTMLElement, view: EditorView) {
   let pressedCell: HTMLTableCellElement | null = null;
   let activeDrag: ActiveDrag | null = null;
   let crossTarget: { tableEl: Element; insertIndex: number } | null = null;
+  let cellTarget: HTMLTableCellElement | null = null;
   let hideCellTimer = 0;
 
   const hideCellHandle = () => {
@@ -372,13 +398,19 @@ export function enableTableDrag(root: HTMLElement, view: EditorView) {
   const clearDropFeedback = () => {
     indicator.dataset.show = "false";
     crossTarget = null;
+    cellTarget = null;
+    if (activeDrag && activeDrag.kind !== "cell") {
+      const preview = activeDrag.srcTableEl.querySelector<HTMLElement>(".drag-preview");
+      if (preview) preview.style.visibility = "";
+    }
   };
 
   const showCellHandleFor = (cell: HTMLTableCellElement) => {
     hoveredCell = cell;
     const base = (cellHandle.offsetParent as HTMLElement | null)?.getBoundingClientRect() ?? { left: 0, top: 0 };
     const rect = cell.getBoundingClientRect();
-    cellHandle.style.left = `${Math.round(rect.right - base.left - 22)}px`;
+    const left = Math.max(rect.left - base.left + 2, rect.right - base.left - 20);
+    cellHandle.style.left = `${Math.round(left)}px`;
     cellHandle.style.top = `${Math.round(rect.top - base.top + 3)}px`;
     cellHandle.dataset.show = "true";
   };
@@ -418,7 +450,7 @@ export function enableTableDrag(root: HTMLElement, view: EditorView) {
     pressedCell = null;
   });
   view.dom.addEventListener("keydown", hideCellHandle);
-  addEventListener("scroll", hideCellHandle, { passive: true });
+  addEventListener("scroll", hideCellHandle, { passive: true, capture: true });
 
   // Capture-phase dragstart: supply Firefox drag data and record source table/index for row, col, or cell drags.
   root.addEventListener(
@@ -441,10 +473,15 @@ export function enableTableDrag(root: HTMLElement, view: EditorView) {
         event.stopPropagation();
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData(TABLE_DRAG_TYPE, "cell-drag-handle");
-        event.dataTransfer.setDragImage?.(srcCell, 12, 12);
+        try {
+          event.dataTransfer.setDragImage?.(srcCell, 12, 12);
+        } catch {
+          // Ignore browsers that reject table cells as custom drag images.
+        }
         activeDrag = {
           kind: "cell",
           srcTableEl: info.tableBlock,
+          srcCellEl: srcCell,
           srcTablePos,
           srcRow: info.row,
           srcCol: info.col,
@@ -456,6 +493,7 @@ export function enableTableDrag(root: HTMLElement, view: EditorView) {
       if (!handle) return;
       const role = handle.getAttribute("data-role") ?? "";
       // Firefox cancels a drag whose `dragstart` sets no data on `dataTransfer`.
+      event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData(TABLE_DRAG_TYPE, role);
 
       const tableBlock = handle.closest(".milkdown-table-block");
@@ -483,6 +521,17 @@ export function enableTableDrag(root: HTMLElement, view: EditorView) {
     true,
   );
 
+  // Capture-phase dragenter: Crepe's TableBlock doesn't cancel dragenter, which Firefox needs for a valid move target.
+  addEventListener(
+    "dragenter",
+    (event) => {
+      if (!activeDrag) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    },
+    true,
+  );
+
   // Capture-phase dragover: handle cell drags (same or cross-table) and cross-table row/col drags.
   addEventListener(
     "dragover",
@@ -491,10 +540,12 @@ export function enableTableDrag(root: HTMLElement, view: EditorView) {
       const element = elementUnderPointer(event);
 
       if (activeDrag.kind === "cell") {
-        const cell = element?.closest("tbody.content-dom td, tbody.content-dom th");
-        if (cell instanceof HTMLTableCellElement) {
-          event.preventDefault();
-          if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+        const cell = cellUnderPointer(event, element);
+        if (cell && cell !== activeDrag.srcCellEl) {
+          cellTarget = cell;
           // Highlight with the external overlay so we never mutate ProseMirror's DOM.
           const base = (indicator.offsetParent as HTMLElement | null)?.getBoundingClientRect() ?? { left: 0, top: 0 };
           const r = cell.getBoundingClientRect();
@@ -519,6 +570,8 @@ export function enableTableDrag(root: HTMLElement, view: EditorView) {
       event.preventDefault();
       // Keep the source table's own dragover handler from drawing a stale indicator on Table A.
       event.stopImmediatePropagation();
+      const srcPreview = activeDrag.srcTableEl.querySelector<HTMLElement>(".drag-preview");
+      if (srcPreview) srcPreview.style.visibility = "hidden";
       for (const role of ["x-line-drag-handle", "y-line-drag-handle"]) {
         const line = activeDrag.srcTableEl.querySelector<HTMLElement>(`[data-role="${role}"]`);
         if (line) line.dataset.show = "false";
@@ -566,10 +619,10 @@ export function enableTableDrag(root: HTMLElement, view: EditorView) {
 
       if (drag.kind === "cell") {
         event.stopImmediatePropagation();
-        const target = element?.closest("tbody.content-dom td, tbody.content-dom th");
+        const target = cellUnderPointer(event, element) ?? (cellTarget?.isConnected ? cellTarget : null);
         clearDropFeedback();
         activeDrag = null;
-        if (target instanceof HTMLTableCellElement) {
+        if (target && target !== drag.srcCellEl) {
           const dst = cellCoords(target);
           const dstTablePos = dst ? tablePosFromDom(view, dst.tableBlock) : null;
           if (dst && dstTablePos !== null) {
@@ -590,7 +643,9 @@ export function enableTableDrag(root: HTMLElement, view: EditorView) {
             : drag.kind === "row"
               ? (rowInsertionPoint(dstTableEl, event.clientY)?.index ?? 1)
               : (colInsertionPoint(dstTableEl, event.clientX)?.index ?? 0);
-        hideSourcePreview(drag.srcTableEl);
+        const srcTableEl = drag.srcTableEl;
+        hideSourcePreview(srcTableEl);
+        requestAnimationFrame(() => hideSourcePreview(srcTableEl));
         clearDropFeedback();
         activeDrag = null;
         if (dstTablePos !== null) {
@@ -613,9 +668,15 @@ export function enableTableDrag(root: HTMLElement, view: EditorView) {
   addEventListener(
     "dragend",
     () => {
-      if (activeDrag) hideSourcePreview(activeDrag.srcTableEl);
-      clearDropFeedback();
-      activeDrag = null;
+      const ended = activeDrag;
+      if (!ended) return;
+      // Defer clearing activeDrag briefly to guard against platforms firing dragend before drop.
+      setTimeout(() => {
+        if (activeDrag !== ended) return;
+        hideSourcePreview(ended.srcTableEl);
+        clearDropFeedback();
+        activeDrag = null;
+      }, 50);
     },
     true,
   );

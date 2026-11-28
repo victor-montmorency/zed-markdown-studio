@@ -302,16 +302,17 @@ async function main() {
   await until("the two-row table", async () => (await js(`document.querySelectorAll(".milkdown-table-block tbody.content-dom tr").length`)) === 3);
   await sleep(200);
   async function dragTable(cellText, role, targetText) {
-    const cellPos = (label) =>
-      js(`(() => { const c = [...document.querySelectorAll(".milkdown-table-block tbody.content-dom td, .milkdown-table-block tbody.content-dom th")].find((el) => el.textContent === ${JSON.stringify(label)}); c.scrollIntoView({ block: "center" }); const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`);
-    const src = await cellPos(cellText);
-    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...src });
+    const cellInfo = (label) =>
+      js(`(() => { const c = [...document.querySelectorAll(".milkdown-table-block tbody.content-dom td, .milkdown-table-block tbody.content-dom th")].find((el) => el.textContent === ${JSON.stringify(label)}); c.scrollIntoView({ block: "center" }); const r = c.getBoundingClientRect(); const tb = c.closest(".milkdown-table-block"); const idx = [...document.querySelectorAll(".milkdown-table-block")].indexOf(tb); return { x: r.x + r.width / 2, y: r.y + r.height / 2, tableIndex: idx } })()`);
+    const src = await cellInfo(cellText);
+    const handleExpr = `document.querySelectorAll(".milkdown-table-block")[${src.tableIndex}]?.querySelector('[data-role="${role}"]')`;
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: src.x, y: src.y });
     await sleep(150);
     await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: src.x + 2, y: src.y });
-    await until(`table ${role}`, () => js(`document.querySelector('[data-role="${role}"]')?.dataset.show === "true"`));
+    await until(`table ${role}`, () => js(`${handleExpr}?.dataset.show === "true"`));
     await sleep(150);
-    const handle = await js(`(() => { const r = document.querySelector('[data-role="${role}"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`);
-    const dst = await cellPos(targetText);
+    const handle = await js(`(() => { const r = ${handleExpr}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`);
+    const dst = await cellInfo(targetText);
     await cdp("Input.setInterceptDrags", { enabled: true });
     const grabbed = new Promise((resolve) => (dragHook = resolve));
     await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...handle });
@@ -323,11 +324,11 @@ async function main() {
     const dragData = await grabbed;
     assert.ok(dragData.items.some((item) => item.mimeType === "application/x-milkdown-table"), "table drag carries data for Firefox");
     for (const type of ["dragEnter", "dragOver", "dragOver", "drop"]) {
-      await cdp("Input.dispatchDragEvent", { type, ...dst, data: dragData });
+      await cdp("Input.dispatchDragEvent", { type, x: dst.x, y: dst.y, data: dragData });
       await sleep(50);
     }
-    await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", ...dst, button: "left", clickCount: 1 });
-    await js(`document.querySelector('[data-role="${role}"]').dispatchEvent(new DragEvent("dragend", { bubbles: true }))`);
+    await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: dst.x, y: dst.y, button: "left", clickCount: 1 });
+    await js(`${handleExpr}?.dispatchEvent(new DragEvent("dragend", { bubbles: true }))`);
     await cdp("Input.setInterceptDrags", { enabled: false });
   }
   await dragTable("1", "row-drag-handle", "3");
@@ -350,6 +351,12 @@ async function main() {
   // Drag row "r1" from Table 0 onto Table 1's row "b1".
   await dragTable("r1", "row-drag-handle", "b1");
   await until("cross-table row move", () => /\| B1\s+\| B2\s+\|\n\| :?-+:?\s*\| :?-+:?\s*\|\n(?:[\s\S]*)\| r1\s+\| r2\s+\|/.test(text) && !/\| r1\s+\| r2\s+\|\n\| r3/.test(text));
+  // Drag row "r1" back UP from Table 1 onto Table 0 (reverse direction + consecutive cross-table drag).
+  await dragTable("r1", "row-drag-handle", "r3");
+  await until("reverse cross-table row move", () => /\| A1\s+\| A2\s+\|\n\| :?-+:?\s*\| :?-+:?\s*\|\n(?:[\s\S]*)\| r1\s+\| r2\s+\|/.test(text));
+  // Move "r1" back to Table 1 so the remaining column/cell checks run on the expected tables.
+  await dragTable("r1", "row-drag-handle", "b1");
+  await until("second cross-table row move", () => /\| B1\s+\| B2\s+\|\n\| :?-+:?\s*\| :?-+:?\s*\|\n(?:[\s\S]*)\| r1\s+\| r2\s+\|/.test(text));
   // Drag column "A2" from Table 0 onto Table 1's header "B2".
   await dragTable("A2", "col-drag-handle", "B2");
   await until("cross-table col move", () => /\| B1\s+\| (?:B2\s+\| A2|A2\s+\| B2)\s+\|/.test(text));
