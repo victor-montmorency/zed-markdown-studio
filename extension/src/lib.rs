@@ -9,7 +9,8 @@ use zed_extension_api::{self as zed, serde_json, settings::LspSettings, Language
 
 const SERVER_ID: &str = "markdown-studio-lsp";
 const BINARY_NAME: &str = "markdown-studio-lsp";
-const GITHUB_REPO: &str = "victor-montmorency/zed-markdown-studio";
+const SERVER_ARCHIVES: &str =
+    "https://raw.githubusercontent.com/victor-montmorency/zed-markdown-studio/refs/heads/main/binaries";
 
 struct MarkdownStudio {
     cached_binary_path: Option<String>,
@@ -38,19 +39,7 @@ impl MarkdownStudio {
             }
         }
 
-        // 4. Download the matching asset from the latest GitHub release.
-        zed::set_language_server_installation_status(
-            id,
-            &zed::LanguageServerInstallationStatus::CheckingForUpdate,
-        );
-        let release = zed::latest_github_release(
-            GITHUB_REPO,
-            zed::GithubReleaseOptions {
-                require_assets: true,
-                pre_release: false,
-            },
-        )?;
-
+        // The repository stores an archive for each supported platform and version.
         let (os, arch) = zed::current_platform();
         let arch = match arch {
             zed::Architecture::Aarch64 => "aarch64",
@@ -79,13 +68,9 @@ impl MarkdownStudio {
         };
 
         let asset_name = format!("{BINARY_NAME}-{arch}-{target}.{ext}");
-        let asset = release
-            .assets
-            .iter()
-            .find(|a| a.name == asset_name)
-            .ok_or_else(|| format!("no release asset named {asset_name:?}"))?;
-
-        let version_dir = format!("{BINARY_NAME}-{}", release.version);
+        let version = env!("CARGO_PKG_VERSION");
+        let url = format!("{SERVER_ARCHIVES}/v{version}/{asset_name}");
+        let version_dir = format!("{BINARY_NAME}-v{version}");
         let binary_path = format!("{version_dir}/{BINARY_NAME}{exe}");
 
         if !fs::metadata(&binary_path).is_ok_and(|m| m.is_file()) {
@@ -93,7 +78,7 @@ impl MarkdownStudio {
                 id,
                 &zed::LanguageServerInstallationStatus::Downloading,
             );
-            zed::download_file(&asset.download_url, &version_dir, file_type)
+            zed::download_file(&url, &version_dir, file_type)
                 .map_err(|e| format!("failed to download {asset_name}: {e}"))?;
             zed::make_file_executable(&binary_path)?;
 

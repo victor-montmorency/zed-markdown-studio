@@ -1,6 +1,6 @@
 id = "markdown-studio-lsp"
 name = "Markdown Studio"
-version = "0.1.2"
+version = "0.1.3"
 schema_version = 1
 authors = ["victor-montmorency"]
 description = "WYSIWYG Markdown editing in a live browser window, synced with your Zed buffer."

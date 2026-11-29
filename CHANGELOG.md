@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- The release download is the Zed extension ZIP. On first use it fetches the server for your platform from `binaries/` on the repository’s main branch. Users of older extension ZIPs should install this update.
+
 ## 0.1.2
 
 - Install the precompiled ZIP through Zed’s **Install Dev Extension** command without Rust.
