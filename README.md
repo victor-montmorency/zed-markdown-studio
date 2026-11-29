@@ -10,7 +10,7 @@ Zed extensions can't add UI panes, so the editor runs in your browser, next to Z
 
 The prebuilt extension works on Linux and macOS (Intel and ARM64) and Windows x64. It requires Zed and an internet connection for the first launch.
 
-1. Download [**markdown-studio-zed.zip**](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip).
+1. Download [markdown-studio-zed.zip](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip).
 2. Unzip it somewhere you can keep the extracted files. In Zed, run **Install Dev Extension** and select the extracted `markdown-studio-lsp` folder containing `extension.toml` and `extension.wasm`.
 3. Open a Markdown file. Zed downloads the language server automatically. Press `ctrl-.` / `cmd-.` and choose **Markdown Studio: Open editor in browser**.
 

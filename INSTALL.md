@@ -2,7 +2,7 @@
 
 No Rust, Node.js, or build tools are needed. Use a current version of Zed.
 
-1. Download [**markdown-studio-zed.zip**](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip).
+1. Download [markdown-studio-zed.zip](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip).
 2. Unzip it somewhere you can keep the extracted files. In Zed’s Extensions screen, click **Install Dev Extension** and select the extracted `markdown-studio-lsp` folder containing `extension.toml` and `extension.wasm`. Zed links to this folder, so keep it in place.
 3. Open a Markdown file. The extension downloads the matching precompiled language server from the latest stable GitHub release. Internet access is needed for that first download.
 4. Press `ctrl-.` / `cmd-.` and choose **Markdown Studio: Open editor in browser**.

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1
+## 0.1.2
 
 - Install the precompiled ZIP through Zed’s **Install Dev Extension** command without Rust.
 
