@@ -90,8 +90,6 @@ The editor can change your buffer and save images, so the web server:
 
 Remote images (`https://…`) in a document are loaded by your browser, as in other Markdown previews.
 
-## Development
-
 Requirements: Rust installed via [rustup](https://rustup.rs) (Zed needs rustup to compile extensions for `wasm32-wasip2`), Node.js 22.12 or later with npm, and Zed.
 
 | Path         | What it is                                                       |
@@ -99,6 +97,8 @@ Requirements: Rust installed via [rustup](https://rustup.rs) (Zed needs rustup t
 | `extension/` | The Zed extension (Rust → WASM). Finds or downloads the server.  |
 | `server/`    | `markdown-studio-lsp`, the native language server and web server. |
 | `web/`       | The browser editor (Milkdown), embedded into the server.         |
+
+## Development
 
 ```sh
 make server        # build web/, then the server that embeds it
