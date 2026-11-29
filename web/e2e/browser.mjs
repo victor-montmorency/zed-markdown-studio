@@ -32,7 +32,7 @@ const original = `---
 title: Browser test
 ---
 
-${readFileSync(join(repo, "samples/demo.md"), "utf8")}
+${readFileSync(join(repo, "web/test/demo.md"), "utf8")}
 Math $a^2$ here.
 
 ![local](img/dot%20one.png)
@@ -518,10 +518,10 @@ async function main() {
   passed("Enter after a done task starts an open one");
 
   let before = text;
-  change(text.replace("Use this file", "Please use this file"));
-  await until("Zed's change", async () => (await editorText()).includes("Please use this file"));
+  change(text.replace("A document shared", "Now a document shared"));
+  await until("Zed's change", async () => (await editorText()).includes("Now a document shared"));
   await sleep(500);
-  assert.strictEqual(text, before.replace("Use this file", "Please use this file"));
+  assert.strictEqual(text, before.replace("A document shared", "Now a document shared"));
   passed("shows changes from Zed without echoing them");
 
   await click(`document.querySelector(".milkdown-list-item-block .label-wrapper")`);

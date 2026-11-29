@@ -1,6 +1,6 @@
 # Demo document
 
-Use this file to try the editor (see README).
+A document shared by the unit, fuzz and browser tests.
 
 - [ ] a task
 - [x] a done task

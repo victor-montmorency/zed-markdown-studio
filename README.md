@@ -10,11 +10,26 @@ Zed extensions can't add panes, so the editor opens in a browser window next to 
 
 Works on Linux and macOS (Intel and ARM64) and on Windows x64. You don't need Rust or Node.js.
 
-1. Download [markdown-studio-zed.zip](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip) and unzip it somewhere permanent.
-2. In Zed, run **Install Dev Extension** and select the extracted `markdown-studio-zed` folder.
-3. Open a Markdown file. On first use, the extension downloads its language server, so you need an internet connection once.
+1. Download [markdown-studio-zed.zip](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip) and unzip it somewhere permanent: Zed links to the folder rather than copying it. With the `unzip` command, use `unzip markdown-studio-zed.zip -d markdown-studio-zed`.
+2. In Zed's Extensions screen, click **Install Dev Extension** and select the extracted `markdown-studio-zed` folder.
+3. Open a Markdown file. On first use, the extension downloads its language server from the matching GitHub release, so you need an internet connection once.
 
-[INSTALL.md](INSTALL.md) covers updating, uninstalling and manual installation.
+A `markdown-studio-lsp` on your `PATH`, or a `lsp.markdown-studio-lsp.binary.path` setting, takes precedence over the download.
+
+**Update:** extract the new ZIP to a new folder and install that one. **Uninstall:** use Zed's Extensions screen.
+
+<details>
+<summary>If Zed can't link to the folder</summary>
+
+Quit Zed, create a `markdown-studio-lsp` folder in Zed's `installed` extensions directory, copy the extracted files into it, and reopen Zed.
+
+| System  | Zed extension directory                                                                       |
+| ------- | --------------------------------------------------------------------------------------------- |
+| Linux   | `~/.local/share/zed/extensions/installed/` (or `$XDG_DATA_HOME/zed/extensions/installed/`)    |
+| macOS   | `~/Library/Application Support/Zed/extensions/installed/`                                     |
+| Windows | `%LOCALAPPDATA%\Zed\extensions\installed\`                                                    |
+
+</details>
 
 ## Usage
 
@@ -116,7 +131,6 @@ You need Rust installed via [rustup](https://rustup.rs) with the `wasm32-wasip2`
 | `server/`    | `markdown-studio-lsp`: the language server and the web server.    |
 | `web/`       | The browser editor (Milkdown), embedded into the server.          |
 | `scripts/`   | License collection and release packaging.                         |
-| `samples/`   | A demo document.                                                  |
 
 ```sh
 make server        # build web/, then the server that embeds it
@@ -136,11 +150,39 @@ To run your build in Zed:
      }
    }
    ```
-3. Open `samples/demo.md` and open the editor from the code actions.
+3. Open any Markdown file, such as this README, and open the editor from the code actions.
 
 After rebuilding, run `editor: restart language server` in Zed; open editor tabs reconnect. Logs are under `dev: open language server logs`.
 
-Releases are described in [RELEASING.md](RELEASING.md), and changes in [CHANGELOG.md](CHANGELOG.md).
+### Releasing
+
+1. Set the same version in `server/Cargo.toml`, `extension/Cargo.toml` and `extension/extension.toml`, then run `make check` so that the lock files follow.
+2. Move the entries in [CHANGELOG.md](CHANGELOG.md) under the new version.
+3. Commit, tag and push: `git tag -a v0.1.5 -m v0.1.5 && git push --atomic origin main v0.1.5`.
+
+The tag starts the **Release** workflow. It checks that the tag matches the versions, builds the server for each platform and the extension for WebAssembly, and publishes a GitHub release with the extension ZIP and the five server archives. Test the ZIP without `binary.path` set and without the server on `PATH`, so that the download is exercised.
+
+To build the extension ZIP locally (Python 3.11+ is also needed):
+
+```sh
+make extension
+mkdir -p target
+node scripts/licenses.mjs target/EXTENSION_LICENSES --extension
+python3 scripts/package-extension.py --licenses target/EXTENSION_LICENSES   # → target/release-assets/
+```
+
+### Publishing to the Zed registry
+
+1. Fork [zed-industries/extensions](https://github.com/zed-industries/extensions) and add this repository as a submodule: `git submodule add https://github.com/victor-montmorency/zed-markdown-studio.git extensions/markdown-studio-lsp`.
+2. Add it to `extensions.toml`, run `pnpm sort-extensions`, and open a pull request:
+   ```toml
+   [markdown-studio-lsp]
+   submodule = "extensions/markdown-studio-lsp"
+   path = "extension"
+   version = "0.1.4"
+   ```
+
+For later versions, update the submodule commit and the `version`.
 
 ## License
 

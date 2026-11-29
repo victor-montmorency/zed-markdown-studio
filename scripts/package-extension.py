@@ -41,7 +41,6 @@ def main():
         package.write(wasm, "extension.wasm")
         package.write(repo / "LICENSE", "LICENSE")
         package.writestr("THIRD_PARTY_LICENSES", licenses)
-        package.write(repo / "INSTALL.md", "INSTALL.md")
     print(archive)
 
 

@@ -12,7 +12,7 @@ it("leaves a source that reads back as shown, whatever is edited", async () => {
   vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
   const editor = await createEditor(document.body.appendChild(document.createElement("div")), () => {});
   const fixture = /const FIXTURE = `([\s\S]*?)`;\n/.exec(readFileSync("test/editor.test.ts", "utf8"))![1]!.replace(/\\`/g, "`").replace(/\\\\/g, "\\");
-  const sources = [fixture, readFileSync("../samples/demo.md", "utf8"), readFileSync("../README.md", "utf8"),
+  const sources = [fixture, readFileSync("test/demo.md", "utf8"), readFileSync("../README.md", "utf8"),
     "- a\n- b\n\n- c\n\ntext\n\n* d\n\n> q\n\n> r\n\n    code\n\n- e\n    - f\n\n1. g\n\n2) h\n"];
   const failures = new Map<string, string>();
   for (let seed = 1; seed <= Number(process.env.SEEDS ?? 80); seed++) {
