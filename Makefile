@@ -12,7 +12,7 @@ server: web
 
 # Same target Zed uses when it compiles the extension.
 extension:
-	cd extension && cargo build --release --target wasm32-wasip2
+	cd extension && cargo build --release --locked --target wasm32-wasip2
 
 check: web
 	cd web && npm test

@@ -30,6 +30,10 @@ Open a Markdown file, press `ctrl-.` / `cmd-.` and choose **Markdown Studio: Ope
 
 A table of contents goes between `<!-- toc -->` and `<!-- tocstop -->`. Insert one from the code actions on a blank line.
 
+## Installation
+
+Download **markdown-studio-zed.zip** from a [GitHub release](https://github.com/victor-montmorency/markdown-studio/releases) and follow [INSTALL.md](INSTALL.md). The package contains the compiled Zed extension, which downloads the matching server automatically. Rust and Node.js are only needed when building from source.
+
 ## Settings
 
 All settings are optional. These are the defaults:
@@ -90,7 +94,7 @@ The editor can change your buffer and save images, so the web server:
 
 Remote images (`https://…`) in a document are loaded by your browser, as in other Markdown previews.
 
-Requirements: Rust installed via [rustup](https://rustup.rs) (Zed needs rustup to compile extensions for `wasm32-wasip2`), Node.js 22.12 or later with npm, and Zed.
+Build requirements: Rust installed via [rustup](https://rustup.rs) (Zed compiles dev extensions for `wasm32-wasip2`), Node.js 22.12 or later with npm, and Zed.
 
 | Path         | What it is                                                       |
 | ------------ | ---------------------------------------------------------------- |

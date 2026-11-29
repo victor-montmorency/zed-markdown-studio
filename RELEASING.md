@@ -5,8 +5,19 @@
 1. Set the same version in `server/Cargo.toml`, `extension/Cargo.toml` and `extension/extension.toml`, then run `make check` so that the lock files follow.
 2. Move the entries in `CHANGELOG.md` under the new version.
 3. Commit, then tag and push: `git tag v0.1.0 && git push origin main v0.1.0`.
-4. The **Release** workflow builds the server for Linux, macOS and Windows and creates the GitHub release.
-5. Test the download: remove the `binary.path` setting, make sure `markdown-studio-lsp` is not on `PATH`, and restart the language server in Zed.
+4. The **Release** workflow builds the server for Linux, macOS and Windows, compiles the Zed extension for WebAssembly, and creates the GitHub release. The `markdown-studio-zed.zip` asset includes the extension, dependency licenses and installation instructions. Users do not need Rust or Node.js.
+5. Test the ZIP using [INSTALL.md](INSTALL.md), ideally on a machine without Rust. Remove the `binary.path` setting, make sure `markdown-studio-lsp` is not on `PATH`, and open a Markdown file to check the automatic server download.
+
+To build just the extension archive locally (Python 3.11+ is also required):
+
+```sh
+make extension
+mkdir -p target
+node scripts/licenses.mjs target/EXTENSION_LICENSES --extension
+python3 scripts/package-extension.py --licenses target/EXTENSION_LICENSES
+```
+
+The archive is written to `target/release-assets/markdown-studio-zed.zip`. Its manifest includes the Rust library metadata that Zed normally adds when publishing. Install it by copying the extracted folder as documented, rather than using **Install Dev Extension**.
 
 ## Publishing to Zed (first time)
 

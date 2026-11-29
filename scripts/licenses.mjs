@@ -1,5 +1,6 @@
-// Writes the licenses of everything built into the server binary:
+// Writes the licenses of everything built into the server binary (or extension):
 //   node scripts/licenses.mjs THIRD_PARTY_LICENSES
+//   node scripts/licenses.mjs OUTPUT --extension
 // Fails on a license that is not known to be compatible with GPL-3.0-or-later.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -48,10 +49,10 @@ function npmPackages() {
   });
 }
 
-function crates() {
+function crates(directory = repo) {
   const metadata = JSON.parse(
     execFileSync("cargo", ["metadata", "--format-version", "1", "--locked"], {
-      cwd: repo,
+      cwd: directory,
       encoding: "utf8",
       maxBuffer: 1 << 27,
     }),
@@ -77,8 +78,11 @@ function crates() {
 }
 
 const output = process.argv[2];
-if (!output) throw new Error("usage: node scripts/licenses.mjs OUTPUT");
-const all = [...crates(), ...npmPackages()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+if (!output) throw new Error("usage: node scripts/licenses.mjs OUTPUT [--extension]");
+const packages = process.argv.includes("--extension")
+  ? crates(join(repo, "extension"))
+  : [...crates(), ...npmPackages()];
+const all = packages.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
 const refused = all.filter((p) => typeof p.license !== "string" || !compatible(p.license));
 if (refused.length) {
   for (const p of refused) console.error(`check the license of ${p.name} ${p.version}: ${JSON.stringify(p.license)}`);

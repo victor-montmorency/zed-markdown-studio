@@ -72,8 +72,29 @@ jobs:
           name: server-${{ matrix.target }}
           path: markdown-studio-lsp-${{ matrix.target }}.*
 
+  extension:
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: rustup target add wasm32-wasip2
+      - run: cargo build --release --locked --target wasm32-wasip2
+        working-directory: extension
+      - run: |
+          mkdir -p target
+          node scripts/licenses.mjs target/EXTENSION_LICENSES --extension
+      - run: python3 scripts/package-extension.py --licenses target/EXTENSION_LICENSES
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zed-extension
+          path: target/release-assets/markdown-studio-zed.zip
+          if-no-files-found: error
+
   publish:
-    needs: build
+    needs: [build, extension]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -82,6 +103,9 @@ jobs:
         with:
           pattern: server-*
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" markdown-studio-lsp-* --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag
+      - uses: actions/download-artifact@v8
+        with:
+          name: zed-extension
+      - run: gh release create "$GITHUB_REF_NAME" markdown-studio-lsp-* markdown-studio-zed.zip --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag --notes 'Download markdown-studio-zed.zip to install in Zed without Rust or Node.js. Installation instructions are included in the ZIP as INSTALL.md. The extension downloads the matching server automatically.'
         env:
           GH_TOKEN: ${{ github.token }}

@@ -44,6 +44,11 @@ jobs:
       # Includes formatting, clippy, the tests and the extension build.
       - run: make check
       - run: make licenses
+      - name: Verify extension release packaging
+        run: |
+          make extension
+          node scripts/licenses.mjs target/EXTENSION_LICENSES --extension
+          python3 scripts/package-extension.py --licenses target/EXTENSION_LICENSES
 
   browser:
     runs-on: ubuntu-latest

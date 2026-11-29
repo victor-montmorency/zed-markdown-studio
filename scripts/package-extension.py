@@ -1,0 +1,46 @@
+"""Package a compiled Zed extension; requires Python 3.11+ on the build machine."""
+
+import argparse
+from pathlib import Path
+import tomllib
+from zipfile import ZIP_DEFLATED, ZipFile
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--licenses", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, default=Path("target/release-assets"))
+    args = parser.parse_args()
+    repo = Path(__file__).resolve().parent.parent
+    extension = repo / "extension"
+    manifest_text = (extension / "extension.toml").read_text()
+    manifest = tomllib.loads(manifest_text)
+    cargo = tomllib.loads((extension / "Cargo.toml").read_text())
+    lock = tomllib.loads((extension / "Cargo.lock").read_text())
+    api_version, = [p["version"] for p in lock["package"] if p["name"] == "zed_extension_api"]
+    if "lib" in manifest:
+        raise ValueError("Update the packager to handle the manifest's explicit [lib] section")
+    if manifest["version"] != cargo["package"]["version"]:
+        raise ValueError("Extension manifest and Cargo versions must match")
+    wasm = extension / "target/wasm32-wasip2/release" / (
+        cargo["package"]["name"].replace("-", "_") + ".wasm"
+    )
+    # wasm32-wasip2 produces a component, ready for Zed to load directly.
+    if wasm.read_bytes()[:8] != b"\x00asm\x0d\x00\x01\x00":
+        raise ValueError("Expected a WebAssembly component built for wasm32-wasip2")
+    licenses = args.licenses.read_text()
+    manifest_text += f'\n[lib]\nkind = "Rust"\nversion = "{api_version}"\n'
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    archive = args.output_dir / "markdown-studio-zed.zip"
+    root = manifest["id"]
+    with ZipFile(archive, "w", ZIP_DEFLATED) as package:
+        package.writestr(f"{root}/extension.toml", manifest_text)
+        package.write(wasm, f"{root}/extension.wasm")
+        package.write(repo / "LICENSE", f"{root}/LICENSE")
+        package.writestr(f"{root}/THIRD_PARTY_LICENSES", licenses)
+        package.write(repo / "INSTALL.md", "INSTALL.md")
+    print(archive)
+
+
+if __name__ == "__main__":
+    main()
