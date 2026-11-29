@@ -11,19 +11,10 @@ Zed extensions can't add UI panes, so the editor runs in your browser, next to Z
 The prebuilt extension works on Linux and macOS (Intel and ARM64) and Windows x64. It requires Zed and an internet connection for the first launch.
 
 1. Download [**markdown-studio-zed.zip**](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip).
-2. If you previously installed Markdown Studio as a dev extension, uninstall it in Zed’s Extensions screen. Then quit Zed.
-3. Extract the ZIP and copy the `markdown-studio-lsp` folder into the `installed` directory below. Create the directory if needed. The copied folder should contain `extension.toml` and `extension.wasm`.
+2. Unzip it somewhere you can keep the extracted files. In Zed, run **Install Dev Extension** and select the extracted `markdown-studio-lsp` folder containing `extension.toml` and `extension.wasm`.
+3. Open a Markdown file. Zed downloads the language server automatically. Press `ctrl-.` / `cmd-.` and choose **Markdown Studio: Open editor in browser**.
 
-   | System | Zed extension directory |
-   | --- | --- |
-   | Linux | `~/.local/share/zed/extensions/installed/` (or `$XDG_DATA_HOME/zed/extensions/installed/` if set) |
-   | macOS | `~/Library/Application Support/Zed/extensions/installed/` |
-   | Windows | `%LOCALAPPDATA%\Zed\extensions\installed\` |
-
-4. Start Zed and open a Markdown file. The extension downloads the language server automatically. Clear any `lsp.markdown-studio-lsp.binary.path` override you set during development to use the download.
-5. Press `ctrl-.` / `cmd-.` and choose **Markdown Studio: Open editor in browser**.
-
-Rust and Node.js are only needed for development builds. See [INSTALL.md](INSTALL.md) for update and uninstall steps.
+The ZIP is precompiled and requires neither Rust nor Node.js. See [INSTALL.md](INSTALL.md) for update and uninstall steps.
 
 ## Features
 

@@ -29,7 +29,9 @@ def main():
     if wasm.read_bytes()[:8] != b"\x00asm\x0d\x00\x01\x00":
         raise ValueError("Expected a WebAssembly component built for wasm32-wasip2")
     licenses = args.licenses.read_text()
-    manifest_text += f'\n[lib]\nkind = "Rust"\nversion = "{api_version}"\n'
+    # Zed's dev installer builds when it sees lib.kind = "Rust" or Cargo.toml.
+    # Zed detects the compiled extension.wasm when it loads the installed folder.
+    manifest_text += f'\n[lib]\nversion = "{api_version}"\n'
     args.output_dir.mkdir(parents=True, exist_ok=True)
     archive = args.output_dir / "markdown-studio-zed.zip"
     root = manifest["id"]
