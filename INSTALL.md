@@ -2,7 +2,7 @@
 
 No Rust, Node.js, or build tools are needed. Use a current version of Zed.
 
-1. Download **markdown-studio-zed.zip** from the [GitHub releases](https://github.com/victor-montmorency/markdown-studio/releases). Choose this asset, not GitHub's automatically generated source archives.
+1. Download [**markdown-studio-zed.zip**](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip).
 2. If you previously installed Markdown Studio as a dev extension, uninstall it in Zed's Extensions screen first. Then fully quit Zed.
 3. Extract the ZIP. Copy its **markdown-studio-lsp** folder into Zed's `extensions/installed` directory (create the directory if needed):
 

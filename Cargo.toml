@@ -7,7 +7,7 @@ exclude = ["extension"]
 [workspace.package]
 edition = "2021"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/victor-montmorency/markdown-studio"
+repository = "https://github.com/victor-montmorency/zed-markdown-studio"
 
 # Smaller build output: keeps file and line numbers in backtraces.
 [profile.dev]

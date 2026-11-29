@@ -9,7 +9,7 @@ use zed_extension_api::{self as zed, serde_json, settings::LspSettings, Language
 
 const SERVER_ID: &str = "markdown-studio-lsp";
 const BINARY_NAME: &str = "markdown-studio-lsp";
-const GITHUB_REPO: &str = "victor-montmorency/markdown-studio";
+const GITHUB_REPO: &str = "victor-montmorency/zed-markdown-studio";
 
 struct MarkdownStudio {
     cached_binary_path: Option<String>,

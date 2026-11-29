@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
 First version.
 
@@ -11,3 +11,4 @@ First version.
 - Served on `127.0.0.1` only, with token, `Host` and `Origin` checks.
 - Open editor tabs reconnect after the language server restarts.
 - Outline panel with the current section, word count and reading time, and a menu to switch between the Markdown files open in Zed.
+- Prebuilt Zed extension on GitHub Releases. The extension downloads its language server automatically.
