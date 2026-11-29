@@ -1,48 +1,55 @@
 # Markdown Studio
 
-WYSIWYG Markdown editing for [Zed](https://zed.dev), in a live browser window that stays in sync with your Zed buffer.
+Typora-style WYSIWYG Markdown editing for [Zed](https://zed.dev). Edit a formatted document in your browser while it stays in sync with the file open in Zed.
 
-> **Status:** early development. Not yet published to the Zed extension registry.
+> **Status:** early development, not yet in the Zed extension registry.
 
-Zed extensions can't add UI panes, so the editor runs in your browser, next to Zed. The extension's language server serves it on `127.0.0.1`, and every edit goes into the open Zed buffer. Nothing is written to your file until you save in Zed, and undo works there as usual.
+Zed extensions can't add panes, so the editor opens in a browser window next to Zed. Every edit you make there goes straight into the Zed buffer: nothing touches the file until you save in Zed, and undo works there as usual.
 
-## Install in Zed
+## Install
 
-The prebuilt extension works on Linux and macOS (Intel and ARM64) and Windows x64. It requires Zed and an internet connection for the first launch.
+Works on Linux and macOS (Intel and ARM64) and on Windows x64. You don't need Rust or Node.js.
 
-1. Download [markdown-studio-zed.zip](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip).
-2. Unzip it somewhere you can keep the extracted files. In Zed, run **Install Dev Extension** and select the extracted `markdown-studio-zed` folder containing `extension.toml` and `extension.wasm`.
-3. Open a Markdown file. Zed downloads the language server automatically. Press `ctrl-.` / `cmd-.` and choose **Markdown Studio: Open editor in browser**.
+1. Download [markdown-studio-zed.zip](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip) and unzip it somewhere permanent.
+2. In Zed, run **Install Dev Extension** and select the extracted `markdown-studio-zed` folder.
+3. Open a Markdown file. On first use, the extension downloads its language server, so you need an internet connection once.
 
-The ZIP is precompiled and requires neither Rust nor Node.js. See [INSTALL.md](INSTALL.md) for update and uninstall steps.
-
-## Features
-
-**In the browser**
-
-- Formatted editing with headings, tables, task lists, a `/` menu and a selection toolbar
-- Syntax-highlighted code blocks, LaTeX math and Mermaid diagrams
-- Local images, and pasted or dropped images saved next to your document
-- Front matter in its own panel
-- An outline of the headings (☰), a word count, and a menu to switch between the Markdown files open in Zed (click the file name)
-- Follows Zed's cursor. `Alt`+click a block to jump to it in Zed
-- Light and dark themes, following your system
-
-**In Zed**
-
-- Code actions (`ctrl-.` / `cmd-.`): open the editor, format a table, insert or update a table of contents
-- Warnings for links and images that point to missing files or headings
-- Completions for heading anchors and file paths inside links
+[INSTALL.md](INSTALL.md) covers updating, uninstalling and manual installation.
 
 ## Usage
 
-Open a Markdown file, press `ctrl-.` / `cmd-.` and choose **Markdown Studio: Open editor in browser**.
+In a Markdown file, press `ctrl-.` (`cmd-.` on macOS) and choose **Markdown Studio: Open editor in browser**. Set `preview.open_on_start` to open it automatically.
 
-A table of contents goes between `<!-- toc -->` and `<!-- tocstop -->`. Insert one from the code actions on a blank line.
+In the editor, press `Ctrl+/` to see every keyboard shortcut.
+
+## Features
+
+### In the browser
+
+- **Writing:** headings, lists, task lists, tables, links and a selection toolbar. Type `/` to insert any block, including tables, code, diagrams and callouts.
+- **Rich content:** syntax-highlighted code, LaTeX math, Mermaid diagrams, GitHub-style callouts (`> [!NOTE]`) and front matter in its own panel.
+- **Images:** local images are shown, and pasted or dropped images are saved next to your document. Double-click an image or diagram to zoom it.
+- **Moving things around:** drag blocks by their handle, or press `Alt+↑` / `Alt+↓`. Drag table rows, columns and cells, even between tables. `Ctrl+Shift+D` duplicates a block.
+- **Find and replace** with `Ctrl+F` / `Ctrl+H`, and a raw Markdown mode with `Ctrl+Shift+M`.
+- **Navigation:** an outline of the headings, a word count, and a switcher for the Markdown files in your workspace (click the file name). `Ctrl`+click follows a link.
+- **Export:** print or save as PDF, export HTML, or copy as HTML or Markdown.
+- **Stays with Zed:** the editor follows Zed's cursor, and `Alt`+click jumps to a block in Zed.
+- Light and dark themes, and a normal or wide reading width.
+
+### In Zed
+
+- **Code actions:** open the editor, toggle a task, format a table, insert or update a table of contents, and fix links to headings that don't exist.
+- **Diagnostics** for links and images that point to missing files or headings.
+- **Completions** for heading anchors and file paths inside links.
+- **Navigation:** go to the heading or file a link points to, find links to a heading, outline symbols, and hover previews of link targets.
+- **Rename a heading** and every link to it.
+- **Format the document:** aligns every table and updates the table of contents.
+
+A table of contents goes between `<!-- toc -->` and `<!-- tocstop -->` markers. Insert one from the code actions on a blank line.
 
 ## Settings
 
-All settings are optional. These are the defaults:
+Everything is optional. These are the defaults, for Zed's `settings.json`:
 
 ```json
 "lsp": {
@@ -61,21 +68,21 @@ All settings are optional. These are the defaults:
 }
 ```
 
-| Setting                 | Meaning                                                                             |
-| ----------------------- | ----------------------------------------------------------------------------------- |
-| `preview.port`          | First port to try. The next ten are fallbacks, and `0` picks any free port.         |
-| `preview.open_on_start` | Open the editor when the first Markdown file is opened.                             |
-| `preview.open_browser`  | Launch a browser. When `false`, the address is only written to the log.             |
-| `preview.follow_cursor` | Scroll the editor to Zed's cursor.                                                  |
-| `preview.image_dir`     | Where pasted images are saved, relative to the document's directory.                |
-| `diagnostics.links`     | Warn about links to missing files and headings.                                     |
-| `diagnostics.images`    | Warn about missing images.                                                          |
+| Setting                 | Meaning                                                                     |
+| ----------------------- | --------------------------------------------------------------------------- |
+| `preview.port`          | First port to try. The next ten are fallbacks, and `0` picks any free port. |
+| `preview.open_on_start` | Open the editor when the first Markdown file is opened.                     |
+| `preview.open_browser`  | Launch a browser. When `false`, the address is only written to the log.     |
+| `preview.follow_cursor` | Scroll the editor to Zed's cursor.                                          |
+| `preview.image_dir`     | Where pasted images are saved, relative to the document.                    |
+| `diagnostics.links`     | Warn about links to missing files and headings.                             |
+| `diagnostics.images`    | Warn about missing images.                                                  |
 
-## How your formatting is kept
+## Your formatting is kept
 
-Only the blocks you edit (a paragraph, list, table and so on) are rewritten, and they keep their original style where possible. Everything else stays byte-for-byte the same.
+Only the blocks you edit (a paragraph, a list, a table…) are rewritten, and they keep their original style where possible. Everything else stays byte-for-byte the same.
 
-A rewritten block can be normalized when its style can't be kept. For example:
+When a rewritten block can't keep its style, it is normalized. For example:
 
 - A table is re-aligned when a column gets wider.
 - Reference links in a paragraph may become inline links if you change a link's text.
@@ -86,43 +93,42 @@ A rewritten block can be normalized when its style can't be kept. For example:
 - If Zed and the browser change the same text at the same moment, Zed's version wins and the editor tells you.
 - Large documents react more slowly: a change made in Zed takes about 0.3 s to appear for a 100 KB file.
 - HTML is shown as source, not rendered.
-- Diagrams keep their old colours when the system theme changes, until they are edited or the page is reloaded.
-- If the language server restarts, an open editor tab reconnects by itself, unless the port changed.
+- If the language server restarts on a different port, open editor tabs can't reconnect. Open the editor again.
 
 ## Security
 
-The editor can change your buffer and save images, so the web server:
+The editor can change your buffer and save images, so its web server:
 
 - listens on `127.0.0.1` only;
-- requires a random token for every request (kept in your cache directory, readable only by you, so that open tabs survive a restart);
+- requires a random token on every request (stored in your cache directory, readable only by you, so that open tabs survive a restart);
 - checks the `Host` header, and the `Origin` of WebSockets and uploads;
-- only reads image files inside your workspace or the document's directory.
+- only serves images from inside your workspace or the document's directory.
 
-Remote images (`https://…`) in a document are loaded by your browser, as in other Markdown previews.
+Remote images (`https://…`) are loaded by your browser, as in other Markdown previews.
 
 ## Development
 
-Requirements: Rust installed via [rustup](https://rustup.rs) (Zed compiles dev extensions for `wasm32-wasip2`), Node.js 22.12 or later with npm, and Zed.
+You need Rust installed via [rustup](https://rustup.rs) with the `wasm32-wasip2` target, Node.js 22.12 or later, and Zed.
 
-| Path         | What it is                                                         |
-| ------------ | ------------------------------------------------------------------ |
-| `extension/` | The Zed extension (Rust → WASM). Finds or downloads the server.    |
-| `server/`    | `markdown-studio-lsp`, the native language server and web server. |
-| `web/`       | The browser editor (Milkdown), embedded into the server.           |
-| `scripts/`   | License collection and release packaging.                          |
-| `samples/`   | A demo document to try the editor on.                              |
+| Path         | Contents                                                          |
+| ------------ | ----------------------------------------------------------------- |
+| `extension/` | The Zed extension (Rust → WASM). It finds or downloads the server. |
+| `server/`    | `markdown-studio-lsp`: the language server and the web server.    |
+| `web/`       | The browser editor (Milkdown), embedded into the server.          |
+| `scripts/`   | License collection and release packaging.                         |
+| `samples/`   | A demo document.                                                  |
 
 ```sh
 make server        # build web/, then the server that embeds it
 make check         # formatting, lints and tests
-make browser-test  # end to end in a headless Chromium-based browser (set CHROME to choose)
+make browser-test  # end-to-end test in a headless Chromium-based browser (set CHROME to choose one)
 make licenses      # check and collect dependency licenses
 ```
 
-To try your build in Zed:
+To run your build in Zed:
 
-1. Run `zed: install dev extension` and pick the `extension/` directory.
-2. Point Zed at your local build in `settings.json`:
+1. Run `zed: install dev extension` and select the `extension/` directory.
+2. Point Zed at your server build in `settings.json`:
    ```json
    "lsp": {
      "markdown-studio-lsp": {
@@ -134,9 +140,7 @@ To try your build in Zed:
 
 After rebuilding, run `editor: restart language server` in Zed; open editor tabs reconnect. Logs are under `dev: open language server logs`.
 
-## Releasing
-
-See [RELEASING.md](RELEASING.md).
+Releases are described in [RELEASING.md](RELEASING.md), and changes in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

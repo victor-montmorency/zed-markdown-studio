@@ -1,8 +1,21 @@
+# Build output
 /target/
 /extension/target/
 /extension/extension.wasm
-/web/node_modules/
 /web/dist/
 /THIRD_PARTY_LICENSES
-/skills/
+
+# Dependencies
+/web/node_modules/
+
+# Editors and operating systems
 .DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# Logs
+*.log
+npm-debug.log*
