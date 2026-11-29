@@ -3,7 +3,7 @@
 No Rust, Node.js, or build tools are needed. Use a current version of Zed.
 
 1. Download [markdown-studio-zed.zip](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip).
-2. Unzip it somewhere you can keep the extracted files. In Zed’s Extensions screen, click **Install Dev Extension** and select the extracted `markdown-studio-lsp` folder containing `extension.toml` and `extension.wasm`. Zed links to this folder, so keep it in place.
+2. Unzip it somewhere you can keep the extracted files. In Zed’s Extensions screen, click **Install Dev Extension** and select the extracted `markdown-studio-zed` folder containing `extension.toml` and `extension.wasm`. Zed links to this folder, so keep it in place.
 3. Open a Markdown file. The extension downloads the matching precompiled language server from the repository’s versioned `binaries/` directory. Internet access is needed for that first download.
 4. Press `ctrl-.` / `cmd-.` and choose **Markdown Studio: Open editor in browser**.
 
@@ -13,7 +13,7 @@ To update, extract the new ZIP to a new folder and select it with **Install Dev 
 
 ## Manual installation
 
-If Zed cannot link to the extracted folder, quit Zed and copy the `markdown-studio-lsp` folder into the appropriate `installed` directory. Create the directory if needed, then reopen Zed.
+If Zed cannot link to the extracted folder, quit Zed and create `markdown-studio-lsp` inside the appropriate `installed` directory below. Copy the contents of the extracted `markdown-studio-zed` folder into it, then reopen Zed.
 
 | System | Zed extension directory |
 | --- | --- |

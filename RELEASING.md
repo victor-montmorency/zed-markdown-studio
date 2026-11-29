@@ -17,7 +17,7 @@ node scripts/licenses.mjs target/EXTENSION_LICENSES --extension
 python3 scripts/package-extension.py --licenses target/EXTENSION_LICENSES
 ```
 
-The archive is written to `target/release-assets/markdown-studio-zed.zip`. Test it by selecting the extracted `markdown-studio-lsp` folder with **Install Dev Extension**. The archive omits the manifest flag and source files that would trigger a Rust build in Zed.
+The archive is written to `target/release-assets/markdown-studio-zed.zip`. Test it by selecting the extracted `markdown-studio-zed` folder with **Install Dev Extension**. The archive omits the manifest flag and source files that would trigger a Rust build in Zed.
 
 ## Publishing to Zed (first time)
 

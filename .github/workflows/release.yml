@@ -131,6 +131,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: zed-extension
-      - run: gh release create "$GITHUB_REF_NAME" markdown-studio-zed.zip --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag --notes 'Download and unzip markdown-studio-zed.zip. In Zed, choose **Install Dev Extension** and select the extracted **markdown-studio-lsp** folder. Rust and Node.js are unnecessary. The extension downloads the language server automatically.'
+      - run: gh release create "$GITHUB_REF_NAME" markdown-studio-zed.zip --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag --notes 'Download and unzip markdown-studio-zed.zip. In Zed, choose **Install Dev Extension** and select the extracted **markdown-studio-zed** folder. Rust and Node.js are unnecessary. The extension downloads the language server automatically.'
         env:
           GH_TOKEN: ${{ github.token }}
