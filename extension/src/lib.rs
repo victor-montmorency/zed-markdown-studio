@@ -9,8 +9,8 @@ use zed_extension_api::{self as zed, serde_json, settings::LspSettings, Language
 
 const SERVER_ID: &str = "markdown-studio-lsp";
 const BINARY_NAME: &str = "markdown-studio-lsp";
-const SERVER_ARCHIVES: &str =
-    "https://raw.githubusercontent.com/victor-montmorency/zed-markdown-studio/refs/heads/main/binaries";
+const RELEASES: &str =
+    "https://github.com/victor-montmorency/zed-markdown-studio/releases/download";
 
 struct MarkdownStudio {
     cached_binary_path: Option<String>,
@@ -39,7 +39,7 @@ impl MarkdownStudio {
             }
         }
 
-        // The repository stores an archive for each supported platform and version.
+        // Each release attaches a server archive for every supported platform.
         let (os, arch) = zed::current_platform();
         let arch = match arch {
             zed::Architecture::Aarch64 => "aarch64",
@@ -69,7 +69,7 @@ impl MarkdownStudio {
 
         let asset_name = format!("{BINARY_NAME}-{arch}-{target}.{ext}");
         let version = env!("CARGO_PKG_VERSION");
-        let url = format!("{SERVER_ARCHIVES}/v{version}/{asset_name}");
+        let url = format!("{RELEASES}/v{version}/{asset_name}");
         let version_dir = format!("{BINARY_NAME}-v{version}");
         let binary_path = format!("{version_dir}/{BINARY_NAME}{exe}");
 

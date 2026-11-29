@@ -99,38 +99,29 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: main
       - uses: actions/download-artifact@v8
         with:
           pattern: server-*
+          path: assets
           merge-multiple: true
-          path: incoming-servers
-      - name: Store the versioned servers on main
-        shell: bash
-        run: |
-          set -euo pipefail
-          dest="binaries/$GITHUB_REF_NAME"
-          for arch in aarch64 x86_64; do
-            for os in apple-darwin unknown-linux-musl; do
-              test -s "incoming-servers/markdown-studio-lsp-$arch-$os.tar.gz"
-            done
-          done
-          test -s incoming-servers/markdown-studio-lsp-x86_64-pc-windows-msvc.zip
-          if git ls-files -- "$dest" | grep -q .; then
-            # A retry after publication failed should reuse the archived build.
-            for file in incoming-servers/*; do test -s "$dest/${file##*/}"; done
-          else
-            mkdir -p binaries
-            mv incoming-servers "$dest"
-            git add -- "$dest"
-            git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Store server archives for $GITHUB_REF_NAME"
-            git push origin HEAD:main
-          fi
       - uses: actions/download-artifact@v8
         with:
           name: zed-extension
-      - run: gh release create "$GITHUB_REF_NAME" markdown-studio-zed.zip --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag --notes 'Download and unzip markdown-studio-zed.zip. In Zed, choose **Install Dev Extension** and select the extracted **markdown-studio-zed** folder. Rust and Node.js are unnecessary. The extension downloads the language server automatically.'
+          path: assets
+      - name: Check that every asset is present
+        run: |
+          set -euo pipefail
+          for arch in aarch64 x86_64; do
+            for os in apple-darwin unknown-linux-musl; do
+              test -s "assets/markdown-studio-lsp-$arch-$os.tar.gz"
+            done
+          done
+          test -s assets/markdown-studio-lsp-x86_64-pc-windows-msvc.zip
+          test -s assets/markdown-studio-zed.zip
+      # The extension downloads its server from this release's assets.
+      - run: >-
+          gh release create "$GITHUB_REF_NAME" assets/markdown-studio-zed.zip assets/markdown-studio-lsp-*
+          --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag
+          --notes 'Download and unzip **markdown-studio-zed.zip**. In Zed, choose **Install Dev Extension** and select the extracted **markdown-studio-zed** folder. Rust and Node.js are unnecessary. The other files are the language server for each platform, which the extension downloads by itself.'
         env:
           GH_TOKEN: ${{ github.token }}

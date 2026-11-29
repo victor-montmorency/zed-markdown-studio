@@ -34,13 +34,14 @@ def main():
     manifest_text += f'\n[lib]\nversion = "{api_version}"\n'
     args.output_dir.mkdir(parents=True, exist_ok=True)
     archive = args.output_dir / "markdown-studio-zed.zip"
-    root = archive.stem
+    # Files sit at the root of the archive: extractors already create a folder
+    # named after the ZIP, and a top-level folder inside it would nest twice.
     with ZipFile(archive, "w", ZIP_DEFLATED) as package:
-        package.writestr(f"{root}/extension.toml", manifest_text)
-        package.write(wasm, f"{root}/extension.wasm")
-        package.write(repo / "LICENSE", f"{root}/LICENSE")
-        package.writestr(f"{root}/THIRD_PARTY_LICENSES", licenses)
-        package.write(repo / "INSTALL.md", f"{root}/INSTALL.md")
+        package.writestr("extension.toml", manifest_text)
+        package.write(wasm, "extension.wasm")
+        package.write(repo / "LICENSE", "LICENSE")
+        package.writestr("THIRD_PARTY_LICENSES", licenses)
+        package.write(repo / "INSTALL.md", "INSTALL.md")
     print(archive)
 
 

@@ -100,15 +100,17 @@ The editor can change your buffer and save images, so the web server:
 
 Remote images (`https://…`) in a document are loaded by your browser, as in other Markdown previews.
 
-Build requirements: Rust installed via [rustup](https://rustup.rs) (Zed compiles dev extensions for `wasm32-wasip2`), Node.js 22.12 or later with npm, and Zed.
-
-| Path         | What it is                                                       |
-| ------------ | ---------------------------------------------------------------- |
-| `extension/` | The Zed extension (Rust → WASM). Finds or downloads the server.  |
-| `server/`    | `markdown-studio-lsp`, the native language server and web server. |
-| `web/`       | The browser editor (Milkdown), embedded into the server.         |
-
 ## Development
+
+Requirements: Rust installed via [rustup](https://rustup.rs) (Zed compiles dev extensions for `wasm32-wasip2`), Node.js 22.12 or later with npm, and Zed.
+
+| Path         | What it is                                                         |
+| ------------ | ------------------------------------------------------------------ |
+| `extension/` | The Zed extension (Rust → WASM). Finds or downloads the server.    |
+| `server/`    | `markdown-studio-lsp`, the native language server and web server. |
+| `web/`       | The browser editor (Milkdown), embedded into the server.           |
+| `scripts/`   | License collection and release packaging.                          |
+| `samples/`   | A demo document to try the editor on.                              |
 
 ```sh
 make server        # build web/, then the server that embeds it
@@ -117,7 +119,9 @@ make browser-test  # end to end in a headless Chromium-based browser (set CHROME
 make licenses      # check and collect dependency licenses
 ```
 
-1. In Zed, run `zed: install dev extension` and pick the `extension/` directory.
+To try your build in Zed:
+
+1. Run `zed: install dev extension` and pick the `extension/` directory.
 2. Point Zed at your local build in `settings.json`:
    ```json
    "lsp": {

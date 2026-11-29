@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- The server for each platform is attached to the GitHub release, so the repository no longer stores binaries.
+- The extension ZIP no longer extracts into a nested folder.
+
 ## 0.1.3
 
 - The release download is the Zed extension ZIP. On first use it fetches the server for your platform from `binaries/` on the repository’s main branch. Users of older extension ZIPs should install this update.
