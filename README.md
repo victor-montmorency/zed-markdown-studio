@@ -12,7 +12,7 @@ Zed extensions can't add panes, so the editor opens in a browser window next to 
 2. In Zed, open the Extensions page (`ctrl-shift-x`, or `cmd-shift-x` on macOS), click **Install Dev Extension** and pick that folder.
 3. Open a Markdown file, press `ctrl-.` (`cmd-.` on macOS) and choose **Markdown Studio: Open editor in browser**.
 
-That's it. The first time, the extension downloads its server, so you need to be online. Works on Linux, macOS and Windows. In the editor, press `Ctrl+/` to see every keyboard shortcut.
+Markdown Studio runs on Linux, macOS and Windows. It downloads its language server on first use, which requires an internet connection. In the editor, press `Ctrl+/` to list the keyboard shortcuts.
 
 To update, repeat with the new ZIP. To uninstall, use the Extensions page.
 
