@@ -86,84 +86,39 @@ Everything is optional. These are the defaults, for Zed's `settings.json`:
 
 ## Your formatting is kept
 
-Only the blocks you edit (a paragraph, a list, a table…) are rewritten, and they keep their original style where possible. Everything else stays byte-for-byte the same.
-
-When a rewritten block can't keep its style, it is normalized. For example:
-
-- A table is re-aligned when a column gets wider.
-- Reference links in a paragraph may become inline links if you change a link's text.
-- A list next to another list may switch bullets, so that the two stay separate.
+Only the blocks you edit are rewritten, and they keep their original style where possible. Everything else in the file stays byte-for-byte the same.
 
 ## Limitations
 
-- If Zed and the browser change the same text at the same moment, Zed's version wins and the editor tells you.
-- Large documents react more slowly: a change made in Zed takes about 0.3 s to appear for a 100 KB file.
+- If Zed and the browser change the same text at the same moment, Zed's version wins.
 - HTML is shown as source, not rendered.
-- If the language server restarts on a different port, open editor tabs can't reconnect. Open the editor again.
 
 ## Security
 
-The editor can change your buffer and save images, so its web server:
-
-- listens on `127.0.0.1` only;
-- requires a random token on every request (stored in your cache directory, readable only by you, so that open tabs survive a restart);
-- checks the `Host` header, and the `Origin` of WebSockets and uploads;
-- only serves images from inside your workspace or the document's directory.
-
-Remote images (`https://…`) are loaded by your browser, as in other Markdown previews.
+The editor's web server listens on `127.0.0.1` only, requires a random token on every request, checks the `Host` and `Origin` headers, and only serves images from your workspace.
 
 ## Development
 
-You need Rust installed via [rustup](https://rustup.rs) with the `wasm32-wasip2` target, Node.js 22.12 or later, and Zed.
-
-| Path         | Contents                                                          |
-| ------------ | ----------------------------------------------------------------- |
-| `extension/` | The Zed extension (Rust → WASM). It finds or downloads the server. |
-| `server/`    | `markdown-studio-lsp`: the language server and the web server.    |
-| `web/`       | The browser editor (Milkdown), embedded into the server.          |
-| `scripts/`   | License collection and release packaging.                         |
+Requirements: Rust via [rustup](https://rustup.rs) with the `wasm32-wasip2` target, and Node.js 22.12 or later.
 
 ```sh
-make server        # build web/, then the server that embeds it
+make server        # build the browser editor, then the server that embeds it
 make check         # formatting, lints and tests
-make browser-test  # end-to-end test in a headless Chromium-based browser (set CHROME to choose one)
-make licenses      # check and collect dependency licenses
+make browser-test  # end-to-end test in a headless Chromium-based browser
 ```
 
-To run your build in Zed:
+To run your build in Zed, install `extension/` with **Install Dev Extension**, and point Zed at your server in `settings.json`:
 
-1. Run `zed: install dev extension` and select the `extension/` directory.
-2. Point Zed at your server build in `settings.json`:
-   ```json
-   "lsp": {
-     "markdown-studio-lsp": {
-       "binary": { "path": "/absolute/path/to/MDEditor/target/debug/markdown-studio-lsp" }
-     }
-   }
-   ```
-3. Open any Markdown file, such as this README, and open the editor from the code actions.
-
-A `markdown-studio-lsp` on your `PATH` also takes precedence over the download.
-
-After rebuilding, run `editor: restart language server` in Zed; open editor tabs reconnect. Logs are under `dev: open language server logs`.
-
-### Releasing
-
-1. Set the same version in `server/Cargo.toml`, `extension/Cargo.toml` and `extension/extension.toml`, then run `make check` so that the lock files follow.
-2. Move the entries in [CHANGELOG.md](CHANGELOG.md) under the new version.
-3. Commit, tag and push: `git tag -a v0.1.5 -m v0.1.5 && git push --atomic origin main v0.1.5`.
-
-The tag starts the **Release** workflow. It checks that the tag matches the versions, builds the server for each platform and the extension for WebAssembly, and publishes a GitHub release with the extension ZIP and the five server archives. Test the ZIP without `binary.path` set and without the server on `PATH`, so that the download is exercised.
-
-To build the extension ZIP locally (Python 3.11+ is also needed):
-
-```sh
-make extension
-mkdir -p target
-node scripts/licenses.mjs target/EXTENSION_LICENSES --extension
-python3 scripts/package-extension.py --licenses target/EXTENSION_LICENSES   # → target/release-assets/
+```json
+"lsp": {
+  "markdown-studio-lsp": {
+    "binary": { "path": "/absolute/path/to/target/debug/markdown-studio-lsp" }
+  }
+}
 ```
+
+After rebuilding, run `editor: restart language server` in Zed.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). Release archives include the licenses of bundled third-party software in `THIRD_PARTY_LICENSES`.
+[GPL-3.0-or-later](LICENSE).
