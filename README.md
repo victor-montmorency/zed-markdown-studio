@@ -164,19 +164,6 @@ node scripts/licenses.mjs target/EXTENSION_LICENSES --extension
 python3 scripts/package-extension.py --licenses target/EXTENSION_LICENSES   # → target/release-assets/
 ```
 
-### Publishing to the Zed registry
-
-1. Fork [zed-industries/extensions](https://github.com/zed-industries/extensions) and add this repository as a submodule: `git submodule add https://github.com/victor-montmorency/zed-markdown-studio.git extensions/markdown-studio-lsp`.
-2. Add it to `extensions.toml`, run `pnpm sort-extensions`, and open a pull request:
-   ```toml
-   [markdown-studio-lsp]
-   submodule = "extensions/markdown-studio-lsp"
-   path = "extension"
-   version = "0.1.4"
-   ```
-
-For later versions, update the submodule commit and the `version`.
-
 ## License
 
 [GPL-3.0-or-later](LICENSE). Release archives include the licenses of bundled third-party software in `THIRD_PARTY_LICENSES`.
