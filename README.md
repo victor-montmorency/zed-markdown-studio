@@ -8,34 +8,17 @@ Zed extensions can't add panes, so the editor opens in a browser window next to 
 
 ## Install
 
-Works on Linux and macOS (Intel and ARM64) and on Windows x64. You don't need Rust or Node.js.
+1. Download [markdown-studio-zed.zip](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip) and unzip it into a folder you'll keep.
+2. In Zed, open the Extensions page, click **Install Dev Extension** and pick that folder.
+3. Open a Markdown file, press `ctrl-.` (`cmd-.` on macOS) and choose **Markdown Studio: Open editor in browser**.
 
-1. Download [markdown-studio-zed.zip](https://github.com/victor-montmorency/zed-markdown-studio/releases/latest/download/markdown-studio-zed.zip) and unzip it somewhere permanent: Zed links to the folder rather than copying it. With the `unzip` command, use `unzip markdown-studio-zed.zip -d markdown-studio-zed`.
-2. In Zed's Extensions screen, click **Install Dev Extension** and select the extracted `markdown-studio-zed` folder.
-3. Open a Markdown file. On first use, the extension downloads its language server from the matching GitHub release, so you need an internet connection once.
+That's it. The first time, the extension downloads its server, so you need to be online. Works on Linux, macOS and Windows.
 
-A `markdown-studio-lsp` on your `PATH`, or a `lsp.markdown-studio-lsp.binary.path` setting, takes precedence over the download.
-
-**Update:** extract the new ZIP to a new folder and install that one. **Uninstall:** use Zed's Extensions screen.
-
-<details>
-<summary>If Zed can't link to the folder</summary>
-
-Quit Zed, create a `markdown-studio-lsp` folder in Zed's `installed` extensions directory, copy the extracted files into it, and reopen Zed.
-
-| System  | Zed extension directory                                                                       |
-| ------- | --------------------------------------------------------------------------------------------- |
-| Linux   | `~/.local/share/zed/extensions/installed/` (or `$XDG_DATA_HOME/zed/extensions/installed/`)    |
-| macOS   | `~/Library/Application Support/Zed/extensions/installed/`                                     |
-| Windows | `%LOCALAPPDATA%\Zed\extensions\installed\`                                                    |
-
-</details>
+To update, repeat with the new ZIP. To uninstall, use the Extensions page.
 
 ## Usage
 
-In a Markdown file, press `ctrl-.` (`cmd-.` on macOS) and choose **Markdown Studio: Open editor in browser**. Set `preview.open_on_start` to open it automatically.
-
-In the editor, press `Ctrl+/` to see every keyboard shortcut.
+Set `preview.open_on_start` to open the editor automatically with the first Markdown file. In the editor, press `Ctrl+/` to see every keyboard shortcut.
 
 ## Features
 
@@ -151,6 +134,8 @@ To run your build in Zed:
    }
    ```
 3. Open any Markdown file, such as this README, and open the editor from the code actions.
+
+A `markdown-studio-lsp` on your `PATH` also takes precedence over the download.
 
 After rebuilding, run `editor: restart language server` in Zed; open editor tabs reconnect. Logs are under `dev: open language server logs`.
 
