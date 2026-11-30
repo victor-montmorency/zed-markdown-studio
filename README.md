@@ -88,6 +88,12 @@ Everything is optional. These are the defaults, for Zed's `settings.json`:
 
 Only the blocks you edit are rewritten, and they keep their original style where possible. Everything else in the file stays byte-for-byte the same.
 
+When a rewritten block can't keep its style, it is normalized. For example:
+
+- A table is re-aligned when a column gets wider.
+- Reference links in a paragraph may become inline links if you change a link's text.
+- A list next to another list may switch bullets, so that the two stay separate.
+
 ## Limitations
 
 - If Zed and the browser change the same text at the same moment, Zed's version wins.
@@ -95,11 +101,22 @@ Only the blocks you edit are rewritten, and they keep their original style where
 
 ## Security
 
-The editor's web server listens on `127.0.0.1` only, requires a random token on every request, checks the `Host` and `Origin` headers, and only serves images from your workspace.
+The editor can change your buffer and save images, so its web server:
+
+- listens on `127.0.0.1` only;
+- requires a random token on every request (stored in your cache directory, readable only by you);
+- checks the `Host` header, and the `Origin` of WebSockets and uploads;
+- only serves images from inside your workspace or the document's directory.
 
 ## Development
 
 Requirements: Rust via [rustup](https://rustup.rs) with the `wasm32-wasip2` target, and Node.js 22.12 or later.
+
+| Path         | Contents                                                           |
+| ------------ | ------------------------------------------------------------------ |
+| `extension/` | The Zed extension (Rust → WASM). It finds or downloads the server. |
+| `server/`    | `markdown-studio-lsp`: the language server and the web server.     |
+| `web/`       | The browser editor (Milkdown), embedded into the server.           |
 
 ```sh
 make server        # build the browser editor, then the server that embeds it
@@ -121,4 +138,4 @@ After rebuilding, run `editor: restart language server` in Zed.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE).
+[GPL-3.0-or-later](LICENSE). Release archives include the licenses of bundled third-party software in `THIRD_PARTY_LICENSES`.
