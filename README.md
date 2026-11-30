@@ -17,7 +17,9 @@ Markdown Studio runs on Linux, macOS and Windows. It downloads its language serv
 To update, repeat with the new ZIP. To uninstall, use the Extensions page.
 
 <details>
-<summary><b>Manual installation</b>, if Install Dev Extension doesn't work</summary>
+<summary><h3>Manual installation</h3></summary>
+
+If **Install Dev Extension** doesn't work:
 
 1. Quit Zed.
 2. In Zed's extensions folder, create a folder named `markdown-studio-lsp`:
