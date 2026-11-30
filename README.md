@@ -16,6 +16,17 @@ That's it. The first time, the extension downloads its server, so you need to be
 
 To update, repeat with the new ZIP. To uninstall, use the Extensions page.
 
+### Manual installation
+
+If **Install Dev Extension** doesn't work, install the files by hand:
+
+1. Quit Zed.
+2. In Zed's extensions folder, create a folder named `markdown-studio-lsp`:
+   - Linux: `~/.local/share/zed/extensions/installed/`
+   - macOS: `~/Library/Application Support/Zed/extensions/installed/`
+   - Windows: `%LOCALAPPDATA%\Zed\extensions\installed\`
+3. Copy the files from the ZIP into it, then reopen Zed.
+
 ## Usage
 
 Set `preview.open_on_start` to open the editor automatically with the first Markdown file. In the editor, press `Ctrl+/` to see every keyboard shortcut.
